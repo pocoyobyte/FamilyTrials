@@ -19,7 +19,11 @@ import UserPopover from "@/components/chat/UserPopover";
  *  Pills are clickable → opens UserPopover with the resolved user.
  */
 
-const MENTION_RE = /@([A-Za-z0-9_.]{2,24})/g;
+// Mirrors the canonical backend regex `MENTION_RE` in /app/backend/server.py
+// (must start with alnum, then alnum/`._-`, total 2–24 chars). Keeping the
+// two in sync ensures the visual rendering of `@tokens` matches the tokens
+// the server actually resolves into mentions/notifications.
+const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_.\-]{1,23})/g;
 const BOLD_OR_ITALIC = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
 
 function applyBoldItalic(text, keyBase) {
