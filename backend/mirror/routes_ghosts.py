@@ -208,9 +208,13 @@ def build_router() -> APIRouter:
         # re-labels live without a refresh.
         try:
             from . import pipeline as _pipeline
+            logger.info(
+                "patch_ghost: invoking broadcast_ghost_upsert id=%s discord_user_id=%s nickname_override=%r",
+                g.get("id"), g.get("discord_user_id"), g.get("nickname_override"),
+            )
             await _pipeline.broadcast_ghost_upsert(g)
         except Exception:
-            pass
+            logger.exception("patch_ghost: broadcast_ghost_upsert failed")
         return g
 
     @router.delete("/{ghost_id}", response_model=DeleteOut)

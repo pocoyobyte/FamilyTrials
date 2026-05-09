@@ -40,7 +40,7 @@ export default function MessageList({
   return (
     <div
       data-testid="chat-message-list"
-      className="flex flex-col gap-1 px-2 py-4 sm:px-4"
+      className="flex min-h-full flex-col justify-end gap-1 px-2 py-4 sm:px-4"
     >
       {messages.map((m) => (
         <Message

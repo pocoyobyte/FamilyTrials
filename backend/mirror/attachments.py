@@ -34,6 +34,15 @@ _GIF_SOURCE_HOSTS = ("tenor.com", "giphy.com", "imgur.com")
 
 _HWS_RE = re.compile(r"[ \t]+")
 
+# Matches sticker URLs in either form Discord uses:
+#   • Direct CDN: https://media.discordapp.net/stickers/<id>.<ext>?...
+#   • Discord's external proxy wrapper: https://images-ext-1.discordapp.net/external/<sig>/.../https/media.discordapp.net/stickers/<id>.<ext>
+# Captures sticker_id and ext for synthetic-fallback attachment creation.
+_STICKER_URL_ANY_RE = re.compile(
+    r"https?://[^\s\"'<>]+?/stickers/(\d+)\.([A-Za-z0-9]+)(?:\?[^\s\"'<>]*)?",
+    re.IGNORECASE,
+)
+
 
 def _is_gif_source_url(url: str) -> bool:
     if not url:
@@ -261,3 +270,186 @@ def to_ft_attachment_shape(att: dict) -> dict:
         "width": None,
         "height": None,
     }
+
+
+# ---------- Discord sticker handling ----------
+# Discord exposes stickers via `message.stickers` (list of StickerItem).
+# StickerItem fields used: .id, .name, .url, .format (StickerFormatType).
+# Format mapping:
+#   png    → image/png   (static)
+#   apng   → image/png   (animated PNG; browsers <img>-animate natively)
+#   gif    → image/gif   (browsers <img>-animate natively)
+#   lottie → JSON; unrenderable inline → DROP
+_STICKER_URL_RE = re.compile(
+    r"https?://(?:media\.discordapp\.net|cdn\.discordapp\.com)/stickers/\d+\.[A-Za-z0-9]+(?:\?[^\s]*)?"
+)
+
+
+def _format_name(format_obj: Any) -> str:
+    """Best-effort extract a lowercase format name (`png`/`apng`/`lottie`/`gif`)
+    from a discord.StickerFormatType-ish value."""
+    name = getattr(format_obj, "name", None)
+    if isinstance(name, str):
+        return name.lower()
+    if isinstance(format_obj, str):
+        return format_obj.lower()
+    # Fallback to numeric ints (1=png, 2=apng, 3=lottie, 4=gif per Discord docs)
+    val = getattr(format_obj, "value", None)
+    if isinstance(val, int):
+        return {1: "png", 2: "apng", 3: "lottie", 4: "gif"}.get(val, "")
+    return ""
+
+
+def _sticker_to_attachment(sticker: Any) -> Optional[dict]:
+    """Build an attachment-shaped dict from a StickerItem, or None to drop."""
+    fmt = _format_name(getattr(sticker, "format", None))
+    if not fmt or fmt == "lottie":
+        # Lottie sticker — JSON-driven vector animation; no inline render.
+        return None
+    if fmt not in ("png", "apng", "gif"):
+        # Unknown format — defensive drop.
+        return None
+    url = getattr(sticker, "url", None)
+    if not url:
+        return None
+    name = getattr(sticker, "name", None) or "sticker"
+    ext = "gif" if fmt == "gif" else "png"
+    content_type = "image/gif" if fmt == "gif" else "image/png"
+    # display_as_gif TRUE for animated formats. The frontend GifTile renders
+    # via <video> first; for apng/png that fails fast and falls through to
+    # <img> which animates natively. Net result: animated stickers loop
+    # silently without controls.
+    return {
+        "url": url,
+        "proxy_url": url,
+        "filename": f"{name}.{ext}",
+        "content_type": content_type,
+        "size": None,
+        "source": "sticker",
+        "display_as_gif": fmt in ("apng", "gif"),
+    }
+
+
+async def extract_validated_stickers(message_stickers) -> list[dict]:
+    """HEAD-validate each sticker URL; drop dead ones. Returns the surviving
+    attachment-shaped dicts in the same order as `message.stickers`."""
+    if not message_stickers:
+        return []
+    candidates: list[dict] = []
+    for s in message_stickers:
+        a = _sticker_to_attachment(s)
+        if a is not None:
+            candidates.append(a)
+    if not candidates:
+        return []
+    session = await _get_http_session()
+
+    async def _check(att: dict) -> Optional[dict]:
+        try:
+            async with session.head(att["url"], allow_redirects=True) as resp:
+                if resp.status < 200 or resp.status >= 300:
+                    logger.info(
+                        "sticker HEAD non-2xx (%d): %s",
+                        resp.status, att["url"],
+                    )
+                    return None
+        except Exception as e:
+            logger.info("sticker HEAD failed: %s — %s", att["url"], e)
+            return None
+        return att
+
+    results = await asyncio.gather(*[_check(a) for a in candidates], return_exceptions=False)
+    out = [r for r in results if r is not None]
+    if out:
+        logger.info(
+            "stickers captured: %s",
+            [f"{a['filename']} (display_as_gif={a['display_as_gif']})" for a in out],
+        )
+    return out
+
+
+def strip_sticker_urls_from_content(content: str, stickers) -> str:
+    """Remove every sticker CDN URL from `content` (Discord's client some-
+    times auto-injects them as plain-text alongside the StickerItem)."""
+    if not content:
+        return content
+    out = _STICKER_URL_RE.sub("", content)
+    # Also strip the broader proxy-or-direct sticker pattern — handles
+    # Discord's `images-ext-1.discordapp.net/external/.../stickers/<id>.<ext>`
+    # proxy-wrapped form.
+    out = _STICKER_URL_ANY_RE.sub("", out)
+    # Belt-and-suspenders: strip any literal URL that exactly matches a
+    # sticker we captured (covers query-string-decorated variants).
+    if stickers:
+        for s in stickers:
+            url = getattr(s, "url", None)
+            if url and url in out:
+                out = out.replace(url, "")
+    out = _HWS_RE.sub(" ", out).strip()
+    return out
+
+
+async def extract_synthetic_stickers_from_content(content: str) -> list[dict]:
+    """Fallback for the case where a Discord user pasted a sticker URL into
+    a regular message (not via the sticker picker). The Discord embed for
+    such pastes uses a signed proxy URL that expires — by the time we HEAD
+    it we get a 401. Recover by extracting the sticker ID + extension from
+    the URL pattern, building a DIRECT (unsigned, public) CDN URL, and
+    HEAD-validating that.
+
+    Returns attachment-shaped dicts ready for the same render path as
+    real `message.stickers` entries.
+    """
+    if not content:
+        return []
+    # Collect unique (sticker_id, ext) pairs in first-occurrence order.
+    seen: set = set()
+    pairs: list[tuple[str, str]] = []
+    for m in _STICKER_URL_ANY_RE.finditer(content):
+        sid = m.group(1)
+        ext = (m.group(2) or "").lower()
+        if sid in seen:
+            continue
+        seen.add(sid)
+        # Normalise extension. Discord supports png/gif (apng treats as png).
+        if ext == "apng":
+            ext = "png"
+        if ext not in ("png", "gif"):
+            continue
+        pairs.append((sid, ext))
+    if not pairs:
+        return []
+
+    session = await _get_http_session()
+
+    async def _make(sid: str, ext: str) -> Optional[dict]:
+        url = f"https://media.discordapp.net/stickers/{sid}.{ext}"
+        try:
+            async with session.head(url, allow_redirects=True) as resp:
+                if resp.status < 200 or resp.status >= 300:
+                    logger.info(
+                        "synthetic sticker HEAD non-2xx (%d): %s",
+                        resp.status, url,
+                    )
+                    return None
+        except Exception as e:
+            logger.info("synthetic sticker HEAD failed: %s — %s", url, e)
+            return None
+        return {
+            "url": url,
+            "proxy_url": url,
+            "filename": f"sticker_{sid}.{ext}",
+            "content_type": "image/gif" if ext == "gif" else "image/png",
+            "size": None,
+            "source": "sticker",
+            "display_as_gif": ext == "gif",
+        }
+
+    results = await asyncio.gather(*[_make(s, e) for s, e in pairs], return_exceptions=False)
+    out = [r for r in results if r is not None]
+    if out:
+        logger.info(
+            "synthetic stickers captured from content: %s",
+            [a["filename"] for a in out],
+        )
+    return out

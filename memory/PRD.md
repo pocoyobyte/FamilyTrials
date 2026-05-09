@@ -22,6 +22,35 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
 ## Phase 4 — final polish & ship (2026-05-09) — verified
 
+## Fix Pass — Bugs 11/12/13/14 (2026-05-09) — verified
+
+### Bug 11 — Ghost rename cascade — was always working; owner's test was a false negative
+**Root cause finding**: live test instrumented every link of the chain (server-side INFO + browser console.info) and confirmed end-to-end: PATCH → `broadcast_ghost_upsert` → `manager.broadcast` (1 socket) → FE WS handler → `setMirrorGhosts` → `mirrorLookup` recompute → MessageBody/Message re-render with new label → `sentinel 'CASCADE_OK_3961' visible after PATCH: True`.
+
+The owner's manual test almost certainly picked a ghost whose label wasn't rendered in the visible window (only ~50 messages render at a time; the cascade re-labels existing visible occurrences). Reproduced this with my own first test run picking 'Valentine' which had no visible references — sentinel never appeared even though the chain was firing perfectly.
+
+**Diagnostic logs preserved** for next time:
+- Backend `mirror.pipeline.broadcast_ghost_upsert` logs `ghost_upsert broadcast → discord_user_id=X label=Y nickname_override=Z sockets=N`
+- Backend `mirror.routes_ghosts.patch_ghost` logs `patch_ghost: invoking broadcast_ghost_upsert`
+- Frontend `Chat.jsx case "ghost_upsert"` console.info logs `[mirror] ghost_upsert recv <did> → <label>`
+
+### Bug 12 — Stickers
+- New helpers in `mirror/attachments.py`:
+  - `_sticker_to_attachment(sticker)` — handles png/apng/gif (lottie dropped silently); apng/gif both flagged `display_as_gif: true`
+  - `extract_validated_stickers(message_stickers)` — HEAD-validates each sticker URL; logs captures
+  - `strip_sticker_urls_from_content(content, stickers)` — strips both direct (`media.discordapp.net/stickers/<id>.<ext>`) and proxied (`images-ext-1.discordapp.net/external/.../stickers/<id>.<ext>`) forms
+  - `extract_synthetic_stickers_from_content(content)` — **fallback** for the actual reported bug: when a user pastes a sticker URL, Discord generates an embed with a signed proxy URL that 401s by the time we HEAD it; this fallback recognises sticker URLs in content directly, extracts (id, ext), builds the unsigned direct CDN URL, and HEAD-validates. Either we capture as a real attachment OR (HEAD fails for deleted stickers) at minimum strip the URL so it never leaks
+- `mirror/pipeline.py` `process_message_create` and `process_message_edit` now call the sticker chain after embed extraction; `_pick_thumb_from_discord` extended with `discord_stickers` arg for live-fetched parent reply quotes
+
+### Bug 13 — Chat scroll dead space
+- `MessageList.jsx` className changed from `flex flex-col gap-1 px-2 py-4 sm:px-4` to `flex min-h-full flex-col justify-end gap-1 px-2 py-4 sm:px-4`. Inner list now stretches to fill the scroll host (no dead area on light-volume channels) AND messages anchor to the bottom (chat-style — newer messages push older up)
+- Verified live in egw-mirror (52 mirrored messages) and Main (52 native+mirrored): list height matches scroll height, no overflow phantom space
+
+### Bug 14 — "Made with Emergent" badge
+- `frontend/public/index.html` rewritten to remove: the `#emergent-badge` `<a>` element, the `assets.emergent.sh/scripts/emergent-main.js` script tag, and the "A product of emergent.sh" meta description (replaced with neutral "InviteChat")
+- Live DOM check confirms: zero `emergent`-related elements anywhere
+
+
 ## Discord Ghost Mirror — Milestone C: Frontend Port (2026-05-09) — verified
 
 Frontend surface for the Discord mirror, plus operational health endpoint

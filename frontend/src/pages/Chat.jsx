@@ -471,8 +471,15 @@ export default function Chat() {
         case "ghost_upsert": {
           // Mirror-ghost create or rename → patch the cache. React re-renders
           // every visible mention placeholder + reply quote that references
-          // this discord_user_id (no message-doc mutation needed).
+          // this discord_user_id (no message-doc mutation needed). One INFO
+          // log retained at receive-time so we can diagnose ghost-rename
+          // cascade failures with a single browser-console capture.
           const g = data.ghost;
+          // eslint-disable-next-line no-console
+          console.info(
+            "[mirror] ghost_upsert recv",
+            g?.discord_user_id, "→", g?.label,
+          );
           if (g?.discord_user_id) {
             setMirrorGhosts((prev) => ({ ...prev, [g.discord_user_id]: g }));
           }

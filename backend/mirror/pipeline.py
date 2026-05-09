@@ -19,8 +19,11 @@ from typing import Any, Optional
 import discord
 
 from .attachments import (
+    extract_synthetic_stickers_from_content,
     extract_validated_embed_media,
+    extract_validated_stickers,
     split_image_first,
+    strip_sticker_urls_from_content,
     strip_urls_from_content,
     to_ft_attachment_shape,
     validate_attachments,
@@ -220,12 +223,26 @@ async def broadcast_ghost_upsert(ghost: dict) -> None:
     every visible mention placeholder + reply-quote label live."""
     ws_manager = deps.ws_manager
     if ws_manager is None:
+        logger.warning("ghost_upsert: ws_manager not wired — skipping broadcast")
         return
+    summary = _ghost_summary_for_wire(ghost)
     try:
         await ws_manager.broadcast({
             "type": "ghost_upsert",
-            "ghost": _ghost_summary_for_wire(ghost),
+            "ghost": summary,
         })
+        # Sample the active socket count for live observability. Counts the
+        # WS users registered in FT's ConnectionManager. Helps diagnose
+        # "renamed but chat didn't re-label" reports.
+        try:
+            n = sum(len(s) for s in getattr(ws_manager, "_sockets", {}).values())
+        except Exception:
+            n = -1
+        logger.info(
+            "ghost_upsert broadcast → discord_user_id=%s label=%s nickname_override=%s sockets=%d",
+            summary.get("discord_user_id"), summary.get("label"),
+            summary.get("nickname_override"), n,
+        )
     except Exception:
         logger.exception("ghost_upsert broadcast failed")
 
@@ -455,18 +472,30 @@ def _pick_thumb_from_stored(message_doc: dict) -> Optional[str]:
     return None
 
 
-async def _pick_thumb_from_discord(discord_attachments) -> Optional[str]:
+async def _pick_thumb_from_discord(discord_attachments, discord_stickers=None) -> Optional[str]:
     from .attachments import _get_http_session
-    if not discord_attachments:
-        return None
     session = await _get_http_session()
-    for a in discord_attachments:
+    # 1. Prefer image attachments
+    for a in discord_attachments or []:
         ct = getattr(a, "content_type", None) or ""
         if not ct.startswith("image/"):
             continue
         url = getattr(a, "proxy_url", None) or getattr(a, "url", None)
         if not url:
             continue
+        try:
+            async with session.head(url, allow_redirects=True) as resp:
+                if 200 <= resp.status < 300:
+                    return url
+        except Exception:
+            continue
+    # 2. Fall through to stickers (renderable formats only)
+    for s in discord_stickers or []:
+        from .attachments import _sticker_to_attachment
+        att = _sticker_to_attachment(s)
+        if att is None:
+            continue
+        url = att["url"]
         try:
             async with session.head(url, allow_redirects=True) as resp:
                 if 200 <= resp.status < 300:
@@ -587,9 +616,11 @@ async def build_reply_to(db, client: Optional[Any], msg: Any) -> Optional[dict]:
     excerpt = _excerpt_truncate(excerpt_resolved)
 
     parent_atts = getattr(parent_msg, "attachments", None) or []
-    thumb = await _pick_thumb_from_discord(parent_atts)
+    parent_stickers = getattr(parent_msg, "stickers", None) or []
+    thumb = await _pick_thumb_from_discord(parent_atts, parent_stickers)
     if not excerpt:
-        excerpt = "[attachment]" if (thumb or parent_atts) else "[message]"
+        had_media = bool(thumb or parent_atts or parent_stickers)
+        excerpt = "[attachment]" if had_media else "[message]"
 
     return {
         "id": parent_id,
@@ -738,15 +769,40 @@ async def process_message_create(db, client: Any, msg: Any, broadcast: bool = Tr
     embed_media, urls_to_strip = await extract_validated_embed_media(
         getattr(msg, "embeds", None) or []
     )
-    all_attachments = valid_attachments + embed_media
+    msg_stickers = getattr(msg, "stickers", None) or []
+    sticker_atts = await extract_validated_stickers(msg_stickers)
+    # Fallback: a user pasted a sticker URL as plain text. Discord's embed
+    # for such pastes has a signed proxy URL that expires before we HEAD it
+    # → captured as nothing. Recover by recognising sticker URLs directly
+    # in the content body and synthesising stickers from their direct CDN URL.
+    captured_sticker_urls = {a["url"] for a in sticker_atts}
+    synthetic_stickers = await extract_synthetic_stickers_from_content(
+        content_placeholders
+    )
+    # De-dup: skip synthetics whose URL we already captured via message.stickers.
+    synthetic_stickers = [
+        s for s in synthetic_stickers if s["url"] not in captured_sticker_urls
+    ]
+    all_attachments = (
+        valid_attachments + embed_media + sticker_atts + synthetic_stickers
+    )
     content_final = strip_urls_from_content(content_placeholders, urls_to_strip)
+    if msg_stickers or synthetic_stickers:
+        # Discord clients sometimes auto-inject the sticker CDN URL into the
+        # message body alongside the StickerItem payload — strip those once
+        # we've captured the sticker as a structured attachment. Also strips
+        # the URL form when only synthetic-fallback recovery was used.
+        content_final = strip_sticker_urls_from_content(
+            content_final, msg_stickers
+        )
 
     if not content_final.strip() and not all_attachments:
         # If the source message HAD attachments but they all failed HEAD
         # validation, count this as a head_failed drop, otherwise empty.
         had_raw_atts = bool(getattr(msg, "attachments", None))
         had_raw_embeds = bool(getattr(msg, "embeds", None))
-        if had_raw_atts or had_raw_embeds:
+        had_raw_stickers = bool(msg_stickers)
+        if had_raw_atts or had_raw_embeds or had_raw_stickers:
             _bump_drop("head_failed")
         else:
             _bump_drop("empty")
@@ -812,8 +868,21 @@ async def process_message_edit(db, after: Any, client: Optional[Any] = None) -> 
     embed_media, urls_to_strip = await extract_validated_embed_media(
         getattr(after, "embeds", None) or []
     )
-    all_attachments = valid_attachments + embed_media
+    after_stickers = getattr(after, "stickers", None) or []
+    sticker_atts = await extract_validated_stickers(after_stickers)
+    captured_sticker_urls = {a["url"] for a in sticker_atts}
+    synthetic_stickers = await extract_synthetic_stickers_from_content(
+        content_placeholders
+    )
+    synthetic_stickers = [
+        s for s in synthetic_stickers if s["url"] not in captured_sticker_urls
+    ]
+    all_attachments = (
+        valid_attachments + embed_media + sticker_atts + synthetic_stickers
+    )
     content_final = strip_urls_from_content(content_placeholders, urls_to_strip)
+    if after_stickers or synthetic_stickers:
+        content_final = strip_sticker_urls_from_content(content_final, after_stickers)
 
     first_image, extras = split_image_first(all_attachments)
     reply_to = await build_reply_to(db, client, after)
