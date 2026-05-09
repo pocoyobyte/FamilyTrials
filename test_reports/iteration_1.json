@@ -1,0 +1,62 @@
+{
+  "summary": "Phase 1 InviteChat — Backend pytest suite (18 tests, 100% pass) covering auth/login/me/logout, banned/muted users, invite mint+redeem flows (success, used, unknown, duplicate username), channels/messages, OpenAPI reachability, WebSocket hello/presence/broadcast. Frontend Playwright run validated landing, Hero login, invite generation, redeem in 2nd browser, real-time presence on both clients, real-time message broadcast, refresh persistence (still logged in + last 50 messages reload), mobile drawer at 390px (Sheet opens with Online + Profile sections). One CRITICAL UI bug found: 'Made with Emergent' badge overlays the 'Log Out' button so users cannot click it.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "SidebarContent (desktop) and SheetContent (mobile drawer)",
+        "issue": "The fixed bottom-right '#emergent-badge' anchor (target=_blank to app.emergent.sh) geometrically overlaps the 'Log Out' action button and intercepts pointer events. Real users clicking 'Log Out' will hit the badge link instead of logging out. Verified via getBoundingClientRect overlap check — Log Out btn rect (1613,1028)→(1908,1064) overlaps badge rect (1726,1024)→(1904,1064). The Playwright click times out waiting for actionability and even force=True does not log out (click lands on badge). Same problem visible in mobile drawer screenshot.",
+        "selector": "[data-testid=\"profile-logout-btn\"] vs #emergent-badge",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Chat — sidebar bottom",
+        "issues": [
+          "Log Out button bottom-right is occluded by the persistent Emergent badge — add bottom-padding or relocate the actions list so the last item is not under the badge."
+        ]
+      },
+      {
+        "screen": "Mobile drawer (Sheet)",
+        "issues": [
+          "Console warning: 'DialogContent requires a DialogTitle for accessibility' and missing aria-describedby on the Sheet. Wrap with VisuallyHidden DialogTitle or add a SheetHeader/SheetTitle for screen readers."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Move/raise the sidebar action list (or add ~48-56px bottom padding to the sidebar) so the 'Log Out' button is not covered/intercepted by the fixed Emergent badge in both desktop and mobile drawer views.",
+    "Add an accessible DialogTitle (VisuallyHidden if you don't want it shown) inside the mobile <SheetContent> to silence the Radix accessibility warnings."
+  ],
+  "critical_code_review_comments": [
+    "server.py: WebSocket /api/ws — duplicate sockets per user are supported, but `_store_and_broadcast_message` is also called from REST POST /channels/{id}/messages, so a user posting via REST while connected via WS will see the message twice if the dedup key on the client only covered REST or WS. Frontend Chat.jsx already deduplicates by message id on incoming WS frames AND REST returns, so OK — but worth a comment.",
+    "server.py: `_resolve_ws_user` reads cookies on the WS upgrade and falls back to ?token=. Fine for this preview origin (cross-origin cookie thanks to CORS allow_origin_regex), but document that browser WS upgrade requires same-origin or the client should explicitly pass ?token=<jwt>.",
+    "server.py: `seed_admin` re-resets `is_banned=false` for Hero on every startup — fine for the seeded admin invariant, but worth a brief comment noting that an operator banning Hero would be undone by a restart.",
+    "Chat.jsx: WebSocket reconnect timer uses a fixed 1500ms backoff with no jitter or cap — minor, but in dev StrictMode you'll see one harmless 'WebSocket is closed before the connection is established' warning from the double-mount.",
+    "Sidebar bottom action list and the Emergent badge collide — add layout safe-area padding."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/iteration_1.json"
+  ],
+  "success_rate": {
+    "backend": "100% (18/18 pytest)",
+    "frontend": "~92% — all flows pass except clicking Log Out (blocked by Emergent badge overlay)"
+  },
+  "test_credentials": "Admin Hero / wppq2001..  (seeded). Also created throwaway TEST_* members via redeem during pytest.",
+  "seed_data_creation": "Test created several TEST_* members and TEST_msg_* messages in MongoDB; safe to leave (prefixed) or purge with db.users.deleteMany({username:/^TEST_/}) and db.messages.deleteMany({text:/^TEST_/}).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend is solid — the pytest file at /app/backend/tests/backend_test.py is reusable and covers banned, muted, used-invite, duplicate-username, websocket presence + broadcast end-to-end. The single open frontend issue is the Log Out button being obscured by the Emergent badge; verify fix by opening /chat as Hero, scrolling to the bottom of the sidebar, and ensuring 'Log Out' is fully clickable without the badge intercepting (use page.click without force=True in Playwright).",
+  "rca_of_the_issue": "The persistent <a id='emergent-badge'> anchor is fixed at bottom-right of the viewport with a high stacking context, while the SidebarContent action list ends flush at the very bottom of the sidebar. Their bounding rectangles intersect (verified at runtime), and because the badge anchor sits visually on top, all pointer events on the bottom ~30-40px of the sidebar (which is exactly where 'Log Out' sits) are captured by the badge instead of the button. Reproduction: log in as Hero -> /chat -> attempt to click 'Log Out' at desktop 1920x1080 -> nothing happens (Playwright reports 'emergent-badge intercepts pointer events'). Mitigation: add bottom-padding (e.g., pb-12 / 48-56px) to the bottom panel of SidebarContent, or relocate the action list above a 56px reserved bottom strip, or make the action list scroll independently with that bottom strip reserved."
+}
