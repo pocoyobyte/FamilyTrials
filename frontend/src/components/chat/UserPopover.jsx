@@ -5,6 +5,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import Avatar from "@/components/chat/Avatar";
+import { userRoleLine } from "@/lib/userRole";
 
 /**
  * Hovering/clicking a username or avatar pops up the user's mini profile card
@@ -12,6 +13,7 @@ import Avatar from "@/components/chat/Avatar";
  */
 export default function UserPopover({ user, children }) {
   if (!user) return children;
+  const roleLine = userRoleLine(user);
   return (
     <Popover>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
@@ -20,7 +22,7 @@ export default function UserPopover({ user, children }) {
         align="start"
         data-testid="user-popover"
         data-username={user.username}
-        className="w-72 border-neutral-800 bg-neutral-900 p-0 text-neutral-50"
+        className="w-72 max-w-[calc(100vw-2rem)] border-neutral-800 bg-neutral-900 p-0 text-neutral-50"
       >
         <div className="flex items-start gap-3 p-4">
           <Avatar
@@ -31,7 +33,7 @@ export default function UserPopover({ user, children }) {
           />
           <div className="min-w-0 flex-1">
             <div
-              className="truncate text-base font-semibold"
+              className="break-words text-base font-semibold [overflow-wrap:anywhere]"
               style={{ fontFamily: "'Manrope', sans-serif" }}
             >
               {user.username}
@@ -39,16 +41,24 @@ export default function UserPopover({ user, children }) {
                 <span className="ml-1 text-xs font-normal text-neutral-500">#{user.tag}</span>
               )}
             </div>
-            <div className="text-xs text-neutral-500">
-              {user.role === "admin" ? "Administrator" : "Member"}
-              {user.is_muted && " · muted"}
+            <div
+              data-testid="user-popover-role"
+              className={`text-xs ${roleLine.className}`}
+            >
+              {roleLine.text}
+              {roleLine.muted && (
+                <>
+                  <span className="text-neutral-600"> · </span>
+                  <span className={roleLine.mutedClassName}>Muted</span>
+                </>
+              )}
             </div>
           </div>
         </div>
         {user.bio && (
           <div
             data-testid="user-popover-bio"
-            className="border-t border-neutral-800 px-4 py-3 text-sm leading-relaxed text-neutral-300"
+            className="max-h-32 max-w-full overflow-y-auto whitespace-pre-wrap break-words border-t border-neutral-800 px-4 py-3 text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere] [word-break:break-word]"
           >
             {user.bio}
           </div>

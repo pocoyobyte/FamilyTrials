@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Avatar from "@/components/chat/Avatar";
 import UserPopover from "@/components/chat/UserPopover";
+import { userRoleLine } from "@/lib/userRole";
 
 const STATUS_DOTS = {
   online: "bg-green-500",
@@ -107,39 +108,51 @@ export default function SidebarContent({
           </h3>
         </div>
 
-        {currentUser && (
-          <div className="flex items-center gap-3 px-5 pb-3">
-            <Avatar
-              letter={currentUser.avatar_letter}
-              color={currentUser.avatar_color}
-              url={currentUser.avatar_url}
-              size="md"
-            />
-            <div className="min-w-0 flex-1">
-              <div
-                className="truncate text-sm font-semibold text-neutral-50"
-                style={{ fontFamily: "'Manrope', sans-serif" }}
+        {currentUser && (() => {
+          const myRole = userRoleLine(currentUser);
+          return (
+            <div className="flex items-center gap-3 px-5 pb-3">
+              <Avatar
+                letter={currentUser.avatar_letter}
+                color={currentUser.avatar_color}
+                url={currentUser.avatar_url}
+                size="md"
+              />
+              <div className="min-w-0 flex-1">
+                <div
+                  className="truncate text-sm font-semibold text-neutral-50"
+                  style={{ fontFamily: "'Manrope', sans-serif" }}
+                >
+                  {currentUser.username}
+                  <span className="ml-1 text-xs font-normal text-neutral-500">
+                    #{currentUser.tag}
+                  </span>
+                </div>
+                <div
+                  data-testid="profile-self-role"
+                  className={`text-xs ${myRole.className}`}
+                >
+                  {myRole.text}
+                  {myRole.muted && (
+                    <>
+                      <span className="text-neutral-600"> · </span>
+                      <span className={myRole.mutedClassName}>Muted</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="profile-edit-btn"
+                aria-label="edit profile"
+                onClick={() => onPanel?.("edit-full")}
+                className="cursor-pointer rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
               >
-                {currentUser.username}
-                <span className="ml-1 text-xs font-normal text-neutral-500">
-                  #{currentUser.tag}
-                </span>
-              </div>
-              <div className="text-xs text-neutral-500">
-                {currentUser.role === "admin" ? "Administrator" : "Member"}
-              </div>
+                <Pencil className="h-4 w-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              data-testid="profile-edit-btn"
-              aria-label="edit profile"
-              onClick={() => onPanel?.("edit-full")}
-              className="cursor-pointer rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="px-3 pb-14">
           {isAdmin && (

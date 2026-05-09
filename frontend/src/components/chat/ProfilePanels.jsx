@@ -127,6 +127,22 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
     }
   };
 
+  const removeAvatarNow = async () => {
+    if (uploading) return;
+    setUploading(true);
+    try {
+      // null tells the backend to clear the field. The patched validator
+      // treats null and "" as "revert to letter avatar".
+      await onSave({ avatar_url: null });
+      setAvatarUrl("");
+      onAfterAvatarUpload?.();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Could not remove avatar");
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const onFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -285,11 +301,12 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
                 {avatarUrl && (
                   <button
                     type="button"
-                    data-testid="profile-edit-avatar-clear-btn"
-                    onClick={() => setAvatarUrl("")}
-                    className="cursor-pointer self-start text-[11px] text-neutral-500 underline hover:text-neutral-300"
+                    data-testid="profile-edit-avatar-remove-btn"
+                    onClick={removeAvatarNow}
+                    disabled={uploading}
+                    className="cursor-pointer self-start rounded-md border border-red-500/30 bg-red-500/5 px-2 py-1 text-[11px] text-red-300 transition-colors hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    remove image (use letter)
+                    Remove avatar
                   </button>
                 )}
               </div>

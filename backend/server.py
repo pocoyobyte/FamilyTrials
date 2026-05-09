@@ -752,9 +752,12 @@ def _validate_patch_for_actor(target: dict, patch: dict, actor: dict) -> dict:
     if not (is_admin or is_self):
         raise HTTPException(status_code=403, detail="Cannot edit this user")
 
+    # `avatar_url` is the only field where an explicit None means "clear the
+    # current avatar back to the colored letter fallback". For every other
+    # field, None means "client did not intend to set this" and we drop it.
     out: dict = {}
     for k, v in patch.items():
-        if v is None:
+        if v is None and k != "avatar_url":
             continue
         if k in ADMIN_ONLY_FIELDS and not is_admin:
             continue  # silently drop forbidden fields for self-edit

@@ -20,6 +20,34 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 1 — auth + seeded admin + Main channel + WS chat (2026-05-09)
 ### Phase 2 — admin panel + channel CRUD + invite mgmt + member self-edit (2026-05-09)
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
+### Phase 2.5 polish round 4 (2026-05-09) — verified
+- **BUG-5 bio overflow (P0)** — `UserPopover` bio div now has
+  `max-h-32 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word]`
+  plus popover container `max-w-[calc(100vw-2rem)]`. Username row also
+  `break-words [overflow-wrap:anywhere]` so unbroken usernames don't bleed
+  out. Verified: 280-char single `x` token wraps inside popover (`scrollHeight`
+  > `clientHeight=128px`, internal scroll engaged), popover stays 288px wide
+  on a 1920px viewport.
+- **BUG-6 role label (P0)** — single source of truth `userRoleLine(user)` in
+  `/app/frontend/src/lib/userRole.js`. Maps to:
+  - admin → "Administrator" (`text-indigo-300`)
+  - banned → "Banned" (`text-red-400`)
+  - muted member → "Member · Muted" (member muted, "Muted" in `text-amber-400`)
+  - regular member → "Member" (`text-neutral-500`)
+  Used in `UserPopover` (`data-testid=user-popover-role`) and `SidebarContent`
+  YOUR PROFILE (`data-testid=profile-self-role`). Online-list ADMIN badge
+  stays conditional — only renders when `u.role === "admin"`.
+- **Clear avatar (follow-up)** —
+  - Backend `_validate_patch_for_actor` now allows `avatar_url=None` to pass
+    through (only field exempted from the "drop None" filter). Empty string
+    `""` already mapped to `None` downstream. Verified with curl: PATCH null →
+    persists null; PATCH "" → persists null; PATCH http(s) URL → persists URL.
+  - Frontend `EditProfilePanel` replaces the old "remove image (use letter)"
+    inline link with a real **Remove avatar** button
+    (`data-testid=profile-edit-avatar-remove-btn`) that immediately PATCHes
+    `{avatar_url: null}` via `onSave`, then refreshes auth state. Visual
+    revert to letter avatar happens within ~1s via WS `profile_update`.
+
 ### Phase 2.5 polish round 3 (2026-05-09) — verified
 - **BUG-1 chat layout cutoff (P0)** — single shrink-0 wrapper around header,
   scroll host has `[scroll-padding-top:4rem]`. Visual + Playwright confirm no
