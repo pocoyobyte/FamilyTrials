@@ -1,99 +1,96 @@
 # InviteChat — Product Requirements Document
 
 ## Original problem statement
-We're building **InviteChat** — a Discord-style invite-only real-time chat with a single
-all-powerful admin (FARM stack: FastAPI + React + Mongo). Web app, must be responsive
-on mobile web. 4 phases. Reference screenshot:
-`https://customer-assets.emergentagent.com/job_0aa94a6f-3bcf-4a8f-9c81-f119e854efbd/artifacts/12tabs4m_8E08AD8E-4B92-456F-AF93-6CD391AB14D1.png`
+Discord-style invite-only real-time chat with a single all-powerful admin (FARM
+stack: FastAPI + React + Mongo). 4 phases. Phase 3 (type-as-user, fake counts,
+ghosts) NOT YET STARTED — currently still in Phase 2.5.
 
 ## Architecture
-- **Backend**: single-file FastAPI at `/app/backend/server.py`, async Motor MongoDB,
-  PyJWT + bcrypt, Pillow for image processing, in-memory `ConnectionManager` for WS
-  presence + broadcast + per-user mention push, all routes under `/api`, openapi at
-  `/api/openapi.json`. CORS via `allow_origin_regex` with credentials so httpOnly
-  cookies survive cross-origin.
+- **Backend** `/app/backend/server.py`: FastAPI single file, async Motor MongoDB,
+  PyJWT + bcrypt, Pillow image processing (with `MAX_IMAGE_PIXELS=64M` bomb guard),
+  in-memory `ConnectionManager` for WS presence + broadcast + per-user mention push.
+  All routes under `/api`, openapi at `/api/openapi.json`. CORS via
+  `allow_origin_regex` with credentials so httpOnly cookies survive cross-origin.
 - **Frontend**: React Router, axios with `withCredentials`, native WebSocket,
-  Tailwind + shadcn/ui, sonner toasts, react-markdown + remark-gfm + rehype-sanitize
-  for messages, Manrope (headings) + IBM Plex Sans (body).
+  Tailwind + shadcn/ui, sonner toasts (with `closeButton`), react-easy-crop for
+  avatar cropping. Manrope (headings) + IBM Plex Sans (body).
 
 ## What's implemented
 
-### Phase 1 (2026-05-09) — JWT/cookie auth, seeded Hero admin + Main channel,
-invite-redeem, real-time WS, REST fallback, mobile-responsive sidebar drawer.
+### Phase 1 — auth + seeded admin + Main channel + WS chat (2026-05-09)
+### Phase 2 — admin panel + channel CRUD + invite mgmt + member self-edit (2026-05-09)
+### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
+### Phase 2.5 polish (this round, 2026-05-09)
 
-### Phase 2 (2026-05-09) — Admin panel (Users / Channels / Invites tabs with
-inline edit, batch action bar, single-step confirms), channel switcher in chat
-header, member-side profile self-service inline panels, expanded WS broadcasts
-(presence/profile/channel CRUD/user_banned/muted/removed). Phase-3 hook:
-`impersonate_user_id` accepted by REST + WS message send (admin-only).
+**Fix 1 — markdown trimmed** to ONLY `**bold**` + `*italic*` + newlines + @mentions.
+`MarkdownText` replaced by `MessageBody` (custom inline parser, no react-markdown).
+Strike, code, headings, lists, blockquotes, autolinks all render as plain text.
 
-### Phase 2.5 (2026-05-09)
-**Backend**
-- `POST /users/me/avatar` — multipart upload (PNG/JPEG/WEBP/GIF). Static rasters
-  center-cropped + resized to 256×256 webp; animated GIFs preserved as gif (≤512×512
-  enforced). 5 MB cap. Pillow `MAX_IMAGE_PIXELS=64M` decompression-bomb guard.
-- `GET /api/avatars/{user_id}` serves binary with `Cache-Control: public, max-age=86400`.
-- User model: `avatar_url`, `bio` (≤280 chars). PATCH /users accepts both for self.
-  `avatar_url` allows http(s):// (≤4 KB) or `data:image/...` (≤200 KB for base64).
-- `POST /users/bulk` — admin atomic-per-row bulk create (≤200 rows), per-row reasons
-  on error.
-- Notifications: `notifications` collection. Mention parsing `@([A-Za-z0-9_.]{2,24})`
-  inside `_store_and_broadcast_message`; per-user `mention` WS event. Endpoints:
-  `GET /notifications` (with `unread_count`), `POST /notifications/{id}/read`,
-  `POST /notifications/read-all`.
-- Messages now include `avatar_url_snapshot` + `mentioned_user_ids`.
-- Channel-name validator relaxed: 1–64 chars, only rejects control chars (allows
-  emoji + spaces + unicode like `📜 Family Trials - Core Rules`).
+**Fix 2 — @-mention autocomplete**
+- New endpoint `GET /api/users/mentionable?channel_id&q&limit` returns recent
+  channel posters first (latest-first, deduped), then alphabetical fill, with
+  case-insensitive prefix filter on `q`.
+- `MentionAutocomplete` popover anchored above the input bar; ArrowUp/Down +
+  Enter/Tab/Esc + click select; debounced ~120 ms fetch as user types after `@`.
+- Inserts `@<exact_username> ` (trailing space) at the caret.
 
-**Frontend**
-- `MarkdownText` — sanitised markdown render of message bodies (bold, italic,
-  strike, inline code, code blocks, links, lists, blockquote, h1-3). XSS-safe via
-  rehype-sanitize allowlist. `@user` tokens highlighted; current-user highlight is
-  amber, others indigo.
-- `Avatar` — image (with onError fallback) + colored letter; always circular with
-  `object-cover` so any source dimensions fit cleanly.
-- `UserPopover` — clicking a username/avatar shows the user's mini card with bio.
-- `BellMenu` — replaces the old profile icon. Bell with unread badge, Unread/All
-  tabs, Mark all read, click-to-jump (switches channel + scrolls + animate-mention-pulse).
-- `InputBar` — textarea, auto-grows up to 6 lines. Enter sends, Shift+Enter newline.
-- `BulkCreate` — admin Users tab gets a Bulk Create toggle; multi-line CSV with
-  live valid/invalid preview table.
-- Edit Profile panel adds bio textarea (char counter), avatar URL input, and
-  Upload PNG/JPEG/WEBP/GIF button using `/api/users/me/avatar`.
-- Mention accent on messages: `data-mentions-me="true"` + amber left-border + bg.
-- Cursor polish: body `cursor: default` globally; pointer only on
-  `button/a/[role="button"]/select`; text only on `input/textarea/contenteditable`.
+**Fix 3 — Mention pills**
+- `MessageBody` resolves each `@username` against the running `userMap` (online
+  users + author snapshots + current user). Resolved → blue pill (others) or
+  yellow pill (self, plus amber bubble accent). Unresolved → plain text.
+- Pills are clickable buttons that open `UserPopover` with the resolved profile.
 
-**Bug fixes**
-- *Profile panel rendered twice (stacked):* removed `setSidebarOpen(true)` from
-  `handlePanelOpen`; mobile `<Sheet>` now `md:hidden` so desktop aside and mobile
-  drawer never both mount the panel. A single back-arrow click cleanly closes.
+**Fix 4 — Chat layout cutoff**
+- Proper flex chain with `min-h-0` from the chat-page root through the main
+  column to the scroll host. Header `shrink-0`, scroll `flex-1 min-h-0`, input
+  `shrink-0`.
+- Auto-scroll: keep a `wasNearBottomRef` flag (≤100px from bottom) recorded on
+  scroll. On message added, scroll to bottom only if user was near bottom; on
+  channel switch, always scroll to bottom; on send-by-self, force-scroll.
 
-**Verified (iteration_3)**
-- 19/19 backend pytest pass + previous 27/27 phase 2 + 18/18 phase 1.
-- Frontend Playwright: duplicate-panel fix verified (1 panel mounted, sheet
-  hidden at md+), markdown render, bell menu, Shift+Enter, bulk create live
-  preview, cursor pass.
-- Polish hardening after testing-agent code review: `Image.MAX_IMAGE_PIXELS`
-  decompression-bomb cap; `avatar_url` data: cap raised to 200 KB.
+**Fix 5 — Avatar upload 10 MB + cropper**
+- Backend `MAX_AVATAR_BYTES = 10 MB`. Frontend pre-upload check matches.
+- New `AvatarCropper` modal (react-easy-crop) — circular crop, 1:1, drag + zoom
+  slider, Save/Cancel + Esc close + click-outside close. Sends cropped PNG to
+  the existing endpoint; backend still resizes to 256×256 webp.
+- Animated GIFs skip the cropper to preserve animation.
+
+**Fix 6 — Toast X close button**
+- `<Toaster closeButton />` in App.js + global CSS override forcing
+  `[data-sonner-toast] [data-close-button] { opacity: 1 !important }` so the
+  X is always visible (default sonner behaviour shows on hover only).
+
+**Bonus bug fix carried in same round**
+- Profile panel Save buttons were clipped by the persistent Emergent badge —
+  added `pb-14` on the Save button rows for both `StatusPanel` and
+  `EditProfilePanel`. Fully clickable now.
+
+**Verified (iteration_4)**
+- Backend pytest 6/6 (10 MB upload, mentionable filter+order+auth, mention
+  notification regression).
+- Frontend Playwright: all 6 fixes confirmed end-to-end.
+- Phase 1/2/2.5 (45+19+19 prior tests) still green.
 
 ## Backlog
 
-### Phase 3 — Power tools (next)
-- (P0) Type-as-user UI for admin (REST + WS `impersonate_user_id` already wired)
+### Phase 3 — Power tools (next, on hold)
+- (P0) Type-as-user UI for admin (REST + WS already accept `impersonate_user_id`)
 - (P0) Fake online counts / ghost users (admin overlay)
 - (P1) Header search → message search
-- (P2) Message edit / delete, threads, reactions
 
 ### Phase 4 — Polish
-- (P1) `<a href="/admin">` for middle-click open-in-new-tab on Admin link
-- (P1) Per-user reason strings in `/users/batch`
+- (P1) Tighten `MENTION_RE` producer to `^[A-Za-z0-9][A-Za-z0-9_.]{1,23}` so it
+  matches the username creation validator
+- (P1) `/api/users/mentionable` payload slim-down to `{id,username,avatar_*}`
+- (P1) Animated-GIF frame-count cap
+- (P1) Per-row reason strings on `/users/batch` so BatchActionBar can show
+  "Hero excluded"
 - (P2) Light theme toggle (Appearance currently a stub)
-- (P2) Avatar URL data: cap may need rethink — alternatively force upload route
-- (P2) @autocomplete popover while typing `@`
-- (P3) Split server.py into routers (>1500 lines)
-- (P3) Case-insensitive unique index on `users.username` (today is case-sensitive)
+- (P2) Sidebar Admin entry as `<a href="/admin">` for middle-click new-tab
+- (P3) Split server.py (1565 lines) into `/routers/{auth,users,channels,
+  notifications,avatars}.py` + `deps.py`
+- (P3) Case-insensitive unique index on `users.username`
 
 ## Next tasks for the agent
-1. Phase 3 admin power tools (type-as-user, fake counts, ghosts)
-2. Header search → message search
+1. Phase 3 power tools when user is ready
+2. P1 polish items above
