@@ -1,0 +1,101 @@
+{
+  "theme": "dark",
+  "archetype": "4 (Swiss & High-Contrast - Dark Mode Variant)",
+  "color_palette": {
+    "background": {
+      "main": "bg-neutral-900",
+      "sidebar": "bg-neutral-950",
+      "input": "bg-neutral-800",
+      "hover": "hover:bg-neutral-800/50"
+    },
+    "text": {
+      "primary": "text-neutral-50",
+      "secondary": "text-neutral-400",
+      "muted": "text-neutral-500"
+    },
+    "accent": {
+      "primary": "bg-indigo-500",
+      "primary_hover": "hover:bg-indigo-400",
+      "danger": "text-red-500 hover:text-red-400",
+      "online": "bg-green-500"
+    },
+    "borders": "border-neutral-800"
+  },
+  "typography": {
+    "headings": {
+      "font_family": "font-sans",
+      "google_font": "Manrope",
+      "sizes": {
+        "h1": "text-4xl sm:text-5xl tracking-tight font-bold",
+        "h2": "text-2xl sm:text-3xl tracking-tight font-semibold",
+        "h3": "text-xl sm:text-2xl font-semibold",
+        "channel_title": "text-lg font-bold tracking-tight"
+      }
+    },
+    "body": {
+      "font_family": "font-sans",
+      "google_font": "IBM Plex Sans",
+      "sizes": {
+        "base": "text-base",
+        "small": "text-sm",
+        "tiny": "text-xs uppercase tracking-[0.2em]"
+      }
+    }
+  },
+  "layout_and_spacing": {
+    "chat_layout": "Flexbox, h-screen overflow-hidden. Left: Main Chat (flex-1), Right: Sidebar (w-[320px] hidden md:flex flex-col border-l border-neutral-800).",
+    "mobile_drawer": "Right sidebar becomes a Shadcn Sheet/Drawer on mobile (below 768px). Trigger via profile icon in header.",
+    "padding": "Generous inner padding: p-4 to p-6 for headers, p-4 for chat messages.",
+    "avatar_size": "h-10 w-10 for chat messages, h-8 w-8 for sidebar lists.",
+    "borders": "1px solid border-neutral-800 separating header, sidebar, and chat area."
+  },
+  "components": {
+    "landing_page": {
+      "style": "Centered content over the `hero_bg` image with a dark glassmorphism card (backdrop-blur-xl bg-black/60 border border-white/10 shadow-2xl rounded-2xl p-8).",
+      "layout": "Flex col, gap-6, max-w-md mx-auto h-screen items-center justify-center."
+    },
+    "forms": {
+      "style": "Shadcn UI Inputs, customized with bg-neutral-900 border-neutral-800 focus:ring-indigo-500 focus:border-indigo-500. Rounded-md text-neutral-50.",
+      "layout": "Flex col, gap-4 w-full"
+    },
+    "chat_message": {
+      "style": "Flex row, gap-4, hover:bg-neutral-800/50 p-2 -mx-2 rounded-md transition-colors.",
+      "avatar": "Colored circle with 1-2 letter initials (use bg-indigo-500, bg-emerald-500, bg-rose-500, etc. based on name). text-white font-bold flex items-center justify-center rounded-full.",
+      "header": "Flex row, items-baseline, gap-2 (Username text-base font-semibold text-neutral-50, Timestamp text-xs text-neutral-500)."
+    },
+    "input_bar": {
+      "style": "bg-neutral-800 rounded-lg p-2 flex items-center gap-3 m-4 mb-6",
+      "input": "bg-transparent border-none focus:ring-0 text-neutral-100 flex-1 outline-none"
+    },
+    "sidebar": {
+      "online_users": "List of flex row, items-center gap-3 py-2. Avatar with relative positioning and absolute green dot (bottom-right, ring-2 ring-neutral-950).",
+      "profile_section": "At the bottom of sidebar, flex col, border-t border-neutral-800 p-4 gap-2 mt-auto",
+      "profile_actions": "List items, text-sm text-neutral-300 hover:text-neutral-50 hover:bg-neutral-800 p-2 rounded-md flex items-center gap-3 cursor-pointer transition-colors. Logout must be in text-red-500 hover:bg-red-500/10."
+    }
+  },
+  "media": {
+    "images": [
+      {
+        "category": "hero_bg",
+        "url": "https://static.prod-images.emergentagent.com/jobs/277f98f9-17d5-4474-9dc4-4273f9b0c0d5/images/cf9ea76754911adc1838079f84ab68ba75bd9e5ff4e37f8aeea77a6be7aac084.png",
+        "description": "Abstract glowing bubbles on dark canvas, use for landing page background with glassmorphism overlay."
+      },
+      {
+        "category": "login_bg",
+        "url": "https://static.prod-images.emergentagent.com/jobs/277f98f9-17d5-4474-9dc4-4273f9b0c0d5/images/7a5c9607f9d63a50bc5fe327903ba996bc08ea176fadaef856bbd9ec21fc6e3d.png",
+        "description": "Dark moody gradient mesh background, use for login/redeem page background."
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Install lucide-react for all icons (Plus, Search, User, Settings, LogOut, Edit2, Smile, Send, etc).",
+    "Use Manrope for headings and IBM Plex Sans for body text. Include them via Google Fonts in index.html.",
+    "Build a responsive layout for the Chat page: on desktop, the Right Sidebar is fixed width (320px). On mobile (<768px), hide it and use a Drawer/Sheet component triggered by the profile icon in the header.",
+    "The avatar circles must have dynamic random background colors (from tailwind palette: red, orange, amber, green, blue, indigo, violet, pink) to closely match the reference screenshot.",
+    "Implement the 'YOUR PROFILE' section EXACTLY at the bottom of the right sidebar. It should have the user's avatar, name, tag, edit icon, and a vertical list of actions (Set Status, Edit Profile, Change Avatar, Change Username, Appearance (Dark), Log Out).",
+    "Use Shadcn UI components for Sheet/Drawer (mobile sidebar), Inputs, Buttons, and Forms.",
+    "Ensure the Chat area has a fixed input bar at the bottom and a scrollable message list above it.",
+    "Header for chat should have `# Main` on the left, and search/profile icons on the right.",
+    "Add 'data-testid' to all interactive elements."
+  ]
+}
