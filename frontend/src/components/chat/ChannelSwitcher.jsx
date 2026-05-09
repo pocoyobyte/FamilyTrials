@@ -83,24 +83,38 @@ export default function ChannelSwitcher({ channels, activeId, onSwitch, isAdmin 
         <DropdownMenuLabel className="text-xs uppercase tracking-[0.2em] text-neutral-500">
           Channels
         </DropdownMenuLabel>
-        {channels.map((c) => (
-          <DropdownMenuItem
-            key={c.id}
-            data-testid="chat-channel-switcher-item"
-            data-channel-name={c.name}
-            onSelect={(e) => {
-              e.preventDefault();
-              onSwitch?.(c.id);
-              setOpen(false);
-            }}
-            className="flex cursor-pointer items-center gap-2 px-2 py-2 focus:bg-neutral-800 focus:text-white"
-          >
-            <Hash className="h-4 w-4 text-neutral-500" />
-            <span className="flex-1 truncate text-sm">{c.name}</span>
-            {c.is_readonly && <Lock className="h-3.5 w-3.5 text-amber-400" />}
-            {c.id === active?.id && <Check className="h-4 w-4 text-indigo-400" />}
-          </DropdownMenuItem>
-        ))}
+        {channels.map((c) => {
+          const isActive = c.id === active?.id;
+          return (
+            <DropdownMenuItem
+              key={c.id}
+              data-testid="chat-channel-switcher-item"
+              data-channel-name={c.name}
+              data-active={isActive ? "true" : "false"}
+              onSelect={(e) => {
+                e.preventDefault();
+                onSwitch?.(c.id);
+                setOpen(false);
+              }}
+              className={`flex cursor-pointer items-center gap-2 px-2 py-2 focus:bg-neutral-800 focus:text-white ${
+                isActive
+                  ? "bg-indigo-500/10 text-neutral-50"
+                  : "text-neutral-300"
+              }`}
+            >
+              <Hash
+                className={`h-4 w-4 ${isActive ? "text-indigo-300" : "text-neutral-500"}`}
+              />
+              <span
+                className={`flex-1 truncate text-sm ${isActive ? "font-semibold" : ""}`}
+              >
+                {c.name}
+              </span>
+              {c.is_readonly && <Lock className="h-3.5 w-3.5 text-amber-400" />}
+              {isActive && <Check className="h-4 w-4 text-indigo-400" />}
+            </DropdownMenuItem>
+          );
+        })}
         {isAdmin && <DropdownMenuSeparator className="bg-neutral-800" />}
         {isAdmin && !creating && (
           <DropdownMenuItem

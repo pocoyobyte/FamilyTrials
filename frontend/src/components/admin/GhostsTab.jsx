@@ -3,6 +3,7 @@ import { Plus, Trash2, Pencil, Check, X, Dice5, Ghost as GhostIcon, Eye, EyeOff 
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import Avatar from "@/components/chat/Avatar";
+import AdminAvatarUploader from "@/components/admin/AdminAvatarUploader";
 
 const STATUS_CHOICES = ["online", "idle", "dnd", "invisible"];
 const ADJECTIVES = [
@@ -25,7 +26,7 @@ function suggestUsername() {
   return `${rand(ADJECTIVES)}_${rand(NOUNS)}_${sfx}`;
 }
 
-function GhostRow({ ghost, onPatch, onDelete }) {
+function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ ...ghost });
   const [busy, setBusy] = useState(false);
@@ -73,12 +74,22 @@ function GhostRow({ ghost, onPatch, onDelete }) {
       className="border-b border-neutral-800 last:border-b-0"
     >
       <td className="py-2 pl-3">
-        <Avatar
-          letter={ghost.avatar_letter}
-          color={ghost.avatar_color}
-          url={ghost.avatar_url}
-          size="sm"
-        />
+        <div className="flex flex-col items-start gap-1.5">
+          <Avatar
+            letter={ghost.avatar_letter}
+            color={ghost.avatar_color}
+            url={ghost.avatar_url}
+            size="sm"
+          />
+          {editing && (
+            <AdminAvatarUploader
+              userId={ghost.id}
+              hasAvatar={!!ghost.avatar_url}
+              onUpdated={() => onRefresh?.()}
+              size="xs"
+            />
+          )}
+        </div>
       </td>
       <td className="py-2 px-2">
         {editing ? (
@@ -513,6 +524,7 @@ export default function GhostsTab() {
                     ghost={g}
                     onPatch={patchOne}
                     onDelete={deleteOne}
+                    onRefresh={refresh}
                   />
                 ))}
               </tbody>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AVATAR_PALETTE, avatarBgClass } from "@/lib/colors";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import AdminAvatarUploader from "@/components/admin/AdminAvatarUploader";
 
 const STATUS_DOTS = {
   online: "bg-green-500",
@@ -48,6 +49,7 @@ function InlineEditor({ user, onCancel, onSaved }) {
   const [color, setColor] = useState(user.avatar_color || "indigo");
   const [statusVal, setStatusVal] = useState(user.status || "online");
   const [busy, setBusy] = useState(false);
+  const [hasAvatar, setHasAvatar] = useState(!!user.avatar_url);
 
   const submit = async () => {
     setBusy(true);
@@ -123,6 +125,14 @@ function InlineEditor({ user, onCancel, onSaved }) {
               />
             ))}
           </div>
+          <AdminAvatarUploader
+            userId={user.id}
+            hasAvatar={hasAvatar}
+            onUpdated={(u) => {
+              setHasAvatar(!!u?.avatar_url);
+              onSaved?.(u);
+            }}
+          />
           <Button
             type="button"
             size="sm"

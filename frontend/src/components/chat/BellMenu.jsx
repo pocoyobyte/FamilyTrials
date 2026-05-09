@@ -28,6 +28,18 @@ export default function BellMenu({
   const [tab, setTab] = useState("unread");
   const [busy, setBusy] = useState(false);
   const loaded = useRef(false);
+  // Pulse the bell briefly when the unread count climbs (a new mention
+  // arrived). Subtle scale/glow tween — no obnoxious shake.
+  const [pulse, setPulse] = useState(false);
+  const prevUnreadRef = useRef(unreadCount);
+  useEffect(() => {
+    if (unreadCount > prevUnreadRef.current) {
+      setPulse(true);
+      const t = setTimeout(() => setPulse(false), 1200);
+      return () => clearTimeout(t);
+    }
+    prevUnreadRef.current = unreadCount;
+  }, [unreadCount]);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -66,7 +78,9 @@ export default function BellMenu({
           type="button"
           data-testid="chat-header-bell-btn"
           aria-label="notifications"
-          className="relative cursor-pointer rounded-md p-2 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100"
+          className={`relative cursor-pointer rounded-md p-2 text-neutral-400 transition-all hover:bg-neutral-800 hover:text-neutral-100 ${
+            pulse ? "animate-bell-pulse text-amber-300" : ""
+          }`}
         >
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (

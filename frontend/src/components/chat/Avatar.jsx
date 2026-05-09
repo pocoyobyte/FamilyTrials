@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { avatarBgClass } from "@/lib/colors";
 
 /**
  * Colored letter avatar with optional image (avatar_url) overlay.
  * Always renders a circle with object-cover so any image fits cleanly.
- * Falls back to the colored letter on missing/broken image.
+ * Falls back to the colored letter on missing/broken image — including
+ * external URLs that 404, time out, or hit a CORS block.
  */
 export default function Avatar({
   letter = "?",
@@ -16,6 +17,13 @@ export default function Avatar({
   className = "",
 }) {
   const [broken, setBroken] = useState(false);
+
+  // Reset the "broken" flag whenever the source URL changes — otherwise a
+  // user uploading a fresh avatar after a previous image failed would still
+  // see the letter fallback even though the new URL works.
+  useEffect(() => {
+    setBroken(false);
+  }, [url]);
 
   const sizes = {
     xs: "h-6 w-6 text-xs",

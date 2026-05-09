@@ -34,6 +34,7 @@ function findMentionAtCaret(value, caret) {
 export default function InputBar({
   onSend,
   disabled = false,
+  disabledReason = null,
   readonlyMessage = null,
   // channelId is kept in the prop list for compatibility but mention fetching
   // now happens once at the page level — this component never makes network
@@ -242,7 +243,7 @@ export default function InputBar({
           onBlur={() => setTimeout(() => setMention(null), 150)}
           placeholder={
             disabled
-              ? "you can't send right now"
+              ? disabledReason || "you can't send right now"
               : impersonating
                 ? `Type a message as @${impersonateAs.username}…`
                 : "Type a message..."

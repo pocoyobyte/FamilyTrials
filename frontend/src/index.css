@@ -30,6 +30,27 @@ code {
         monospace;
 }
 
+/* Phase 4 — subtle bell pulse when a new mention arrives. Two scale/opacity
+ * cycles, then settles. Kept under 1.2s and easing on transform/box-shadow
+ * only so it doesn't fight Tailwind transition-colors elsewhere. */
+@keyframes bellpulse {
+    0% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+    }
+    40% {
+        transform: scale(1.18);
+        box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
+    }
+    100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+    }
+}
+.animate-bell-pulse {
+    animation: bellpulse 0.9s ease-out 2;
+}
+
 /* Always-on dark theme — InviteChat is dark-mode-only */
 @layer base {
     :root {

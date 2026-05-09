@@ -8,7 +8,14 @@ import Login from "@/pages/Login";
 import Redeem from "@/pages/Redeem";
 import Chat from "@/pages/Chat";
 import Admin from "@/pages/Admin";
+import Banned from "@/pages/Banned";
+import { installAxiosErrorInterceptor } from "@/lib/api";
 import "@/App.css";
+
+// Wire up the global axios error interceptor exactly once. It owns:
+//  - 403 "banned" → redirect to /banned
+//  - 5xx / network failures → generic toast (unless caller opted out)
+installAxiosErrorInterceptor();
 
 function HomeGate() {
   const { isAuthenticated, loading } = useAuth();
@@ -31,6 +38,7 @@ export default function App() {
           <Route path="/" element={<HomeGate />} />
           <Route path="/login" element={<Login />} />
           <Route path="/redeem" element={<Redeem />} />
+          <Route path="/banned" element={<Banned />} />
           <Route
             path="/chat"
             element={

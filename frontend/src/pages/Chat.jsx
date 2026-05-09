@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Menu } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -25,6 +25,7 @@ const NEAR_BOTTOM_PX = 100;
 export default function Chat() {
   const { user, logout, refresh } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [channels, setChannels] = useState([]);
   const [activeChannelId, setActiveChannelId] = useState(null);
@@ -52,7 +53,20 @@ export default function Chat() {
   // Session-local "type-as-user" selection. Null = self.
   const [impersonateAs, setImpersonateAs] = useState(null);
   // Most-recently-typed-as ids (admin-local recency, this session only).
-  const [recentTypeAsIds, setRecentTypeAsIds] = useState([]);
+  // Persisted in sessionStorage so the picker remembers ordering across
+  // refreshes within the same tab/session — but cleared on tab close.
+  const [recentTypeAsIds, setRecentTypeAsIds] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem("invitechat:typeas:recent");
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return arr.filter((x) => typeof x === "string");
+      }
+    } catch {
+      // ignore — sessionStorage can throw in private browsing
+    }
+    return [];
+  });
 
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
@@ -346,15 +360,19 @@ export default function Chat() {
           break;
         case "user_banned":
           if (user?.id === data.user_id) {
-            toast.error("You have been banned.");
-            logout().then(() => navigate("/", { replace: true }));
+            // Force the banned user to the dedicated /banned page — clears
+            // the chat UI immediately and gives them no way back into the
+            // app aside from logout.
+            logout().finally(() => navigate("/banned", { replace: true }));
           } else {
             setOnlineUsers((prev) => prev.filter((u) => u.id !== data.user_id));
           }
           break;
         case "user_muted":
           if (user?.id === data.user_id) {
-            toast.message(data.is_muted ? "You have been muted." : "You can talk again.");
+            toast.message(
+              data.is_muted ? "You have been muted." : "You can talk again.",
+            );
             refresh();
           }
           break;
@@ -415,11 +433,20 @@ export default function Chat() {
       // Always assume "user posted" → scroll to bottom on next render
       wasNearBottomRef.current = true;
       const impId = impersonateAs?.id || null;
-      // Track recently-typed-as for the IdentityPicker ordering
+      // Track recently-typed-as for the IdentityPicker ordering. Persist to
+      // sessionStorage so the order survives a refresh within the same tab.
       if (impId) {
         setRecentTypeAsIds((prev) => {
-          const next = [impId, ...prev.filter((x) => x !== impId)];
-          return next.slice(0, 20);
+          const next = [impId, ...prev.filter((x) => x !== impId)].slice(0, 20);
+          try {
+            sessionStorage.setItem(
+              "invitechat:typeas:recent",
+              JSON.stringify(next),
+            );
+          } catch {
+            // ignore — sessionStorage can throw in private browsing
+          }
+          return next;
         });
       }
       const ws = wsRef.current;
@@ -506,6 +533,40 @@ export default function Chat() {
     setNotifications(items || []);
     setUnreadCount(count || 0);
   }, []);
+
+  // ----- Phase 4: handle ?channel=&jump= URL params from the audit log -----
+  // The Audit tab generates `/chat?channel=<id>&jump=<message_id>` links.
+  // When that URL lands, we need to (a) switch to the channel, (b) ensure
+  // its messages are loaded, and (c) trigger a scroll to the message.
+  // We only run once per (location.search, channels.length) so a manual
+  // channel switch later doesn't get re-overridden by stale params.
+  const audotJumpHandledRef = useRef("");
+  useEffect(() => {
+    if (!channels.length) return;
+    const search = location.search || "";
+    if (audotJumpHandledRef.current === search) return;
+    const params = new URLSearchParams(search);
+    const ch = params.get("channel");
+    const msgId = params.get("jump");
+    if (!ch || !msgId) return;
+    if (!channels.find((c) => c.id === ch)) return;
+    audotJumpHandledRef.current = search;
+    (async () => {
+      if (!messagesByChannel[ch]) {
+        try {
+          const { data } = await api.get(`/channels/${ch}/messages`);
+          setMessagesByChannel((prev) => ({ ...prev, [ch]: data }));
+          ingestMessageAuthors(data);
+        } catch {
+          // ignore — show whatever is in state
+        }
+      }
+      setActiveChannelId(ch);
+      setTimeout(() => setScrollToId(msgId), 80);
+      // Strip the params so a refresh doesn't keep re-jumping.
+      navigate("/chat", { replace: true });
+    })();
+  }, [channels, location.search, messagesByChannel, ingestMessageAuthors, navigate]);
 
   const sortedOnline = useMemo(() => {
     return [...onlineUsers].sort((a, b) => {
@@ -710,6 +771,13 @@ export default function Chat() {
           <InputBar
             onSend={sendMessage}
             disabled={isReadonly || isMuted}
+            disabledReason={
+              isMuted
+                ? "You are muted in this server."
+                : isReadonly
+                  ? "This channel is read-only."
+                  : null
+            }
             readonlyMessage={readonlyMessage}
             channelId={activeChannelId}
             mentionables={mentionables}

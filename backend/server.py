@@ -182,8 +182,21 @@ def public_user(user: dict) -> dict:
     }
 
 
+def mention_view(user: dict) -> dict:
+    """Slim shape for the @-mention popover — only the fields the UI actually
+    renders. Keeps `/users/mentionable` payloads small even at 200 entries."""
+    return {
+        "id": user["id"],
+        "username": user["username"],
+        "tag": user["tag"],
+        "avatar_color": user["avatar_color"],
+        "avatar_letter": user["avatar_letter"],
+        "avatar_url": user.get("avatar_url"),
+    }
+
+
 # matches @username tokens in message bodies (alphanumeric + . _, length 2-24)
-MENTION_RE = re.compile(r"@([A-Za-z0-9_.]{2,24})")
+MENTION_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9_.\-]{1,23})")
 # permitted external avatar URL pattern (or data:image/... up to 4 KB caller-side)
 EXTERNAL_AVATAR_URL_RE = re.compile(
     r"^(https?://|data:image/(png|jpe?g|gif|webp);)",
@@ -191,6 +204,7 @@ EXTERNAL_AVATAR_URL_RE = re.compile(
 )
 MAX_AVATAR_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_GIF_DIM = 512
+MAX_GIF_FRAMES = 200  # avatar GIFs above this are rejected to bound CPU/disk
 RASTER_AVATAR_DIM = 256
 
 
@@ -220,6 +234,11 @@ class RedeemIn(BaseModel):
         v = v.strip()
         if len(v) < 2 or len(v) > 24:
             raise ValueError("username must be 2-24 chars")
+        # Must start with an alphanumeric character to keep it consistent
+        # with `MENTION_RE` and avoid pathological tokens like `.alex` or
+        # `_alex` that look like punctuation rather than usernames.
+        if not v[0].isalnum():
+            raise ValueError("username must start with a letter or digit")
         if not all(c.isalnum() or c in "._-" for c in v):
             raise ValueError("username can only contain letters, digits, . _ -")
         return v
@@ -1179,6 +1198,13 @@ async def _apply_patch(target: dict, patch_clean: dict) -> dict:
     await db.users.update_one({"id": target["id"]}, {"$set": update})
     fresh = await db.users.find_one({"id": target["id"]}, {"_id": 0})
 
+    # Keep the connection-manager cache in sync so subsequent
+    # `manager.online_users()` calls (used by `compute_presence_snapshot`)
+    # reflect the new status/avatar/role/etc. for any connected sockets of
+    # the target user. Offline targets aren't in `_users` so this is a no-op.
+    if fresh["id"] in manager._users:  # noqa: SLF001 — same-module cache write
+        manager._users[fresh["id"]] = public_user(fresh)
+
     if "is_banned" in update and update["is_banned"]:
         await manager.broadcast({"type": "user_banned", "user_id": fresh["id"]})
         await manager.kick_user(fresh["id"])
@@ -1198,8 +1224,38 @@ async def _apply_patch(target: dict, patch_clean: dict) -> dict:
                 "status": fresh.get("status", "online"),
             }
         )
-    if any(k in update for k in ("username", "tag", "avatar_color", "avatar_letter", "avatar_url", "bio", "role")):
+    if any(
+        k in update
+        for k in (
+            "username",
+            "tag",
+            "avatar_color",
+            "avatar_letter",
+            "avatar_url",
+            "bio",
+            "role",
+        )
+    ):
         await manager.broadcast({"type": "profile_update", "user": public_user(fresh)})
+    # Any change that could affect the audience-aware visible roster
+    # (status / role / avatar fields / ban) needs a fresh snapshot so the
+    # server-merged `online` array picks up the new values. The snapshot is
+    # cheap to recompute and is the single source of truth that all clients
+    # render from.
+    if any(
+        k in update
+        for k in (
+            "status",
+            "role",
+            "username",
+            "tag",
+            "avatar_color",
+            "avatar_letter",
+            "avatar_url",
+            "is_banned",
+        )
+    ):
+        await broadcast_presence_snapshot()
     return fresh
 
 
@@ -1416,6 +1472,13 @@ def _process_image_bytes(data: bytes, content_type: str) -> tuple[bytes, str]:
                 status_code=413,
                 detail=f"animated GIF too large (max {MAX_GIF_DIM}x{MAX_GIF_DIM})",
             )
+        # Bound CPU/disk: reject GIFs with pathological frame counts.
+        n_frames = getattr(img, "n_frames", 1)
+        if n_frames > MAX_GIF_FRAMES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"animated GIF has too many frames (max {MAX_GIF_FRAMES})",
+            )
         # GIF: keep as-is (Pillow can re-save preserving frames)
         out = io.BytesIO()
         img.save(out, format="GIF", save_all=True, optimize=True, disposal=2)
@@ -1495,6 +1558,170 @@ async def serve_avatar(user_id: str):
     )
 
 
+@api_router.post("/users/{user_id}/avatar")
+async def admin_upload_avatar(
+    user_id: str,
+    file: UploadFile = File(...),
+    _: dict = Depends(require_admin),
+):
+    """Admin can upload a profile picture for any user (real or ghost). Same
+    validation pipeline as `/users/me/avatar`. Broadcasts `profile_update` so
+    the live-avatar pipeline updates everyone's view within ~2s."""
+    target = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    allowed = {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
+    if (file.content_type or "").lower() not in allowed:
+        raise HTTPException(
+            status_code=415,
+            detail="Only PNG, JPEG, WEBP, or GIF images are accepted.",
+        )
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    if len(data) > MAX_AVATAR_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image too large (max {MAX_AVATAR_BYTES // (1024 * 1024)} MB).",
+        )
+    try:
+        processed, ctype = _process_image_bytes(data, file.content_type or "")
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not decode image: {exc}")
+
+    digest = hashlib.sha256(processed).hexdigest()[:16]
+    await db.avatar_blobs.update_one(
+        {"user_id": user_id},
+        {
+            "$set": {
+                "user_id": user_id,
+                "data": processed,
+                "content_type": ctype,
+                "digest": digest,
+                "updated_at": now_utc().isoformat(),
+            }
+        },
+        upsert=True,
+    )
+    avatar_url = f"/api/avatars/{user_id}?v={digest}"
+    await db.users.update_one({"id": user_id}, {"$set": {"avatar_url": avatar_url}})
+    fresh = await db.users.find_one({"id": user_id}, {"_id": 0})
+    await manager.broadcast({"type": "profile_update", "user": public_user(fresh)})
+    await broadcast_presence_snapshot()
+    out = {**fresh}
+    out.pop("_id", None)
+    out.pop("password_hash", None)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Phase 4 — admin audit log: impersonated messages
+# --------------------------------------------------------------------------- #
+
+
+@api_router.get("/admin/audit/impersonations")
+async def audit_impersonations(
+    sender_id: Optional[str] = Query(default=None),
+    posted_as_id: Optional[str] = Query(default=None),
+    channel_id: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    since: Optional[str] = Query(default=None),
+    until: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1, le=10000),
+    page_size: int = Query(default=50, ge=1, le=200),
+    _: dict = Depends(require_admin),
+):
+    """Admin-only feed of every message posted via `impersonate_user_id`.
+    Each row carries the real sender (admin) and the posted-as identity
+    fully resolved so the UI can render avatars without follow-up calls."""
+    query: dict = {"impersonated_by_user_id": {"$ne": None}}
+    if sender_id:
+        query["impersonated_by_user_id"] = sender_id
+    if posted_as_id:
+        query["user_id"] = posted_as_id
+    if channel_id:
+        query["channel_id"] = channel_id
+    if q:
+        query["text"] = {"$regex": re.escape(q), "$options": "i"}
+    date_clause: dict = {}
+    if since:
+        date_clause["$gte"] = since
+    if until:
+        date_clause["$lte"] = until
+    if date_clause:
+        query["created_at"] = date_clause
+
+    total = await db.messages.count_documents(query)
+    skip = (page - 1) * page_size
+    rows = (
+        await db.messages.find(query, {"_id": 0})
+        .sort("created_at", -1)
+        .skip(skip)
+        .limit(page_size)
+        .to_list(page_size)
+    )
+
+    # Resolve sender + posted-as user info in one batch each — keep response
+    # self-contained so the UI doesn't have to follow up per row.
+    sender_ids = {r.get("impersonated_by_user_id") for r in rows if r.get("impersonated_by_user_id")}
+    target_ids = {r.get("user_id") for r in rows if r.get("user_id")}
+    channel_ids = {r.get("channel_id") for r in rows if r.get("channel_id")}
+
+    senders: dict = {}
+    if sender_ids:
+        async for u in db.users.find(
+            {"id": {"$in": list(sender_ids)}}, {"_id": 0, "password_hash": 0}
+        ):
+            senders[u["id"]] = public_user(u)
+    targets: dict = {}
+    if target_ids:
+        async for u in db.users.find(
+            {"id": {"$in": list(target_ids)}}, {"_id": 0, "password_hash": 0}
+        ):
+            d = public_user(u)
+            d["is_ghost"] = bool(u.get("is_ghost"))
+            targets[u["id"]] = d
+    channels: dict = {}
+    if channel_ids:
+        async for c in db.channels.find(
+            {"id": {"$in": list(channel_ids)}}, {"_id": 0}
+        ):
+            channels[c["id"]] = {"id": c["id"], "name": c["name"]}
+
+    items = []
+    for r in rows:
+        items.append(
+            {
+                "id": r.get("id"),
+                "created_at": r.get("created_at"),
+                "channel": channels.get(r.get("channel_id"))
+                or {"id": r.get("channel_id"), "name": "(removed)"},
+                "channel_id": r.get("channel_id"),
+                "sender": senders.get(r.get("impersonated_by_user_id"))
+                or {"id": r.get("impersonated_by_user_id"), "username": "(deleted admin)"},
+                "posted_as": targets.get(r.get("user_id"))
+                or {
+                    "id": r.get("user_id"),
+                    "username": r.get("username_snapshot") or "(deleted user)",
+                    "tag": "",
+                    "avatar_color": r.get("avatar_color_snapshot"),
+                    "avatar_letter": r.get("avatar_letter_snapshot"),
+                    "avatar_url": r.get("avatar_url_snapshot"),
+                    "is_ghost": False,
+                },
+                "text": r.get("text", ""),
+            }
+        )
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": items,
+    }
+
+
 # --------------------------------------------------------------------------- #
 # Bulk user create (admin)
 # --------------------------------------------------------------------------- #
@@ -1554,7 +1781,7 @@ async def mentionable_users(
                 continue
             if qn and not u["username"].lower().startswith(qn):
                 continue
-            out.append(public_user(u))
+            out.append(mention_view(u))
             out_ids.add(u["id"])
             if len(out) >= limit:
                 break
@@ -1570,7 +1797,7 @@ async def mentionable_users(
         ):
             if u["id"] in out_ids:
                 continue
-            out.append(public_user(u))
+            out.append(mention_view(u))
             out_ids.add(u["id"])
             if len(out) >= limit:
                 break
@@ -1886,7 +2113,11 @@ async def settings_patch(body: SettingsPatch, _: dict = Depends(require_admin)):
 
 
 def _ghost_username_ok(u: str) -> bool:
-    return 2 <= len(u) <= 24 and all(c.isalnum() or c in "._-" for c in u)
+    if not (2 <= len(u) <= 24):
+        return False
+    if not u[0].isalnum():
+        return False
+    return all(c.isalnum() or c in "._-" for c in u)
 
 
 def _random_ghost_username(taken: set[str]) -> str:
