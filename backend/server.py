@@ -712,6 +712,8 @@ async def _apply_patch(target: dict, patch_clean: dict) -> dict:
     if target.get("username") == HERO_USERNAME:
         if patch_clean.get("is_banned") is True:
             hero_guard(target, "banned")
+        if patch_clean.get("is_muted") is True:
+            hero_guard(target, "muted")
         if patch_clean.get("role") == "member":
             hero_guard(target, "demoted")
 

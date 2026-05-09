@@ -292,7 +292,8 @@ export default function Chat() {
 
   const activeChannel = channels.find((c) => c.id === activeChannelId);
   const isAdmin = user?.role === "admin";
-  const isMuted = !!user?.is_muted;
+  // Admins bypass mute and readonly server-side, so don't show those UI states.
+  const isMuted = !!user?.is_muted && !isAdmin;
   const isReadonly = !!activeChannel?.is_readonly && !isAdmin;
   const messages = messagesByChannel[activeChannelId] || [];
 
