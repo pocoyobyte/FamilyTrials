@@ -1,7 +1,25 @@
 import axios from "axios";
 import { toast } from "sonner";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const DEFAULT_DEV_BACKEND_URL = "http://localhost:8000";
+
+function resolveBackendUrl() {
+  const configured = (process.env.REACT_APP_BACKEND_URL || "").trim();
+  if (configured) return configured.replace(/\/+$/, "");
+
+  if (typeof window !== "undefined") {
+    if (
+      ["localhost", "127.0.0.1", "0.0.0.0"].includes(window.location.hostname)
+    ) {
+      return DEFAULT_DEV_BACKEND_URL;
+    }
+    return window.location.origin.replace(/\/+$/, "");
+  }
+
+  return DEFAULT_DEV_BACKEND_URL;
+}
+
+export const BACKEND_URL = resolveBackendUrl();
 export const API_BASE = `${BACKEND_URL}/api`;
 
 export const api = axios.create({
@@ -12,8 +30,16 @@ export const api = axios.create({
 
 // Build a WebSocket URL from REACT_APP_BACKEND_URL.
 export function wsUrl(path = "/ws") {
-  const base = BACKEND_URL.replace(/^http/, "ws");
-  return `${base}/api${path}`;
+  const base = BACKEND_URL.replace(/^http/i, "ws").replace(/\/+$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `${base}/api${cleanPath}`;
+}
+
+export function assetUrl(path) {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path) || path.startsWith("data:")) return path;
+  if (path.startsWith("/api/")) return `${BACKEND_URL}${path}`;
+  return path;
 }
 
 let interceptorInstalled = false;

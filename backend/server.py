@@ -23,7 +23,7 @@ import string
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import bcrypt
 import jwt
@@ -49,6 +49,11 @@ from PIL import Image, ImageFile, ImageSequence
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.cors import CORSMiddleware
 
+try:
+    from mongomock_motor import AsyncMongoMockClient
+except ImportError:  # pragma: no cover - only hit when optional dev dependency is absent
+    AsyncMongoMockClient = None
+
 # Hard guard against decompression-bomb PNG/JPEG. We resize on the server so we
 # never need to decode anything larger than this even before resizing.
 Image.MAX_IMAGE_PIXELS = 64_000_000  # ~64 megapixels
@@ -67,14 +72,28 @@ logging.basicConfig(
 )
 logger = logging.getLogger("invitechat")
 
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
+mongo_url = os.environ.get("MONGO_URL")
+db_name = os.environ.get("DB_NAME", "familytrials_dev")
+if mongo_url:
+    client = AsyncIOMotorClient(mongo_url)
+else:
+    if AsyncMongoMockClient is None:
+        raise RuntimeError(
+            "MONGO_URL is not set and mongomock-motor is not installed. "
+            "Install backend requirements or set MONGO_URL in backend/.env."
+        )
+    logger.warning("MONGO_URL not set; using in-memory MongoDB for local dev.")
+    client = AsyncMongoMockClient()
+db = client[db_name]
 
 JWT_SECRET = os.environ.get("JWT_SECRET", "invitechat-dev-secret-change-in-prod-32chars")
 JWT_ALGO = "HS256"
 JWT_EXP_HOURS = 24 * 7  # one week
 COOKIE_NAME = "access_token"
+COOKIE_SECURE = (
+    os.environ.get("COOKIE_SECURE", "true" if mongo_url else "false").lower()
+    == "true"
+)
 
 # Avatar palette — frontend mirrors this list exactly.
 AVATAR_COLORS = [
@@ -156,7 +175,7 @@ def set_auth_cookie(response: Response, token: str) -> None:
         key=COOKIE_NAME,
         value=token,
         httponly=True,
-        secure=True,
+        secure=COOKIE_SECURE,
         samesite="lax",
         max_age=JWT_EXP_HOURS * 3600,
         path="/",
@@ -203,6 +222,7 @@ EXTERNAL_AVATAR_URL_RE = re.compile(
     re.IGNORECASE,
 )
 MAX_AVATAR_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_MESSAGE_MEDIA_BYTES = 12 * 1024 * 1024  # 12 MB
 MAX_GIF_DIM = 512
 MAX_GIF_FRAMES = 200  # avatar GIFs above this are rejected to bound CPU/disk
 RASTER_AVATAR_DIM = 256
@@ -251,11 +271,44 @@ class RedeemIn(BaseModel):
         return v
 
 
+class MessageAttachment(BaseModel):
+    url: str
+    content_type: str
+    filename: Optional[str] = None
+    size: Optional[int] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        if not v.startswith("/api/message-media/"):
+            raise ValueError("attachment must come from /api/message-media")
+        return v
+
+    @field_validator("content_type")
+    @classmethod
+    def _content_type(cls, v: str) -> str:
+        if v not in {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}:
+            raise ValueError("bad attachment content type")
+        return v
+
+
+class MessageReplyPreview(BaseModel):
+    id: str
+    user_id: str
+    username_snapshot: str
+    text: str
+    attachment: Optional[MessageAttachment] = None
+
+
 class MessageIn(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+    text: str = Field(default="", max_length=2000)
     # Phase-3: admin-only — post as another user. Ignored for non-admins
     # (server returns 403 if a non-admin sends a non-null value).
     impersonate_user_id: Optional[str] = None
+    attachment: Optional[MessageAttachment] = None
+    reply_to_id: Optional[str] = None
 
 
 class UserOut(BaseModel):
@@ -287,7 +340,10 @@ class MessageOut(BaseModel):
     avatar_url_snapshot: Optional[str] = None
     text: str
     created_at: str
-    mentioned_user_ids: list[str] = []
+    mentioned_user_ids: list[str] = Field(default_factory=list)
+    attachment: Optional[MessageAttachment] = None
+    reply_to_id: Optional[str] = None
+    reply_to: Optional[MessageReplyPreview] = None
 
 
 class InviteOut(BaseModel):
@@ -909,7 +965,80 @@ async def channel_messages(channel_id: str, _: dict = Depends(get_current_user))
         .to_list(50)
     )
     rows.reverse()
+    await _hydrate_reply_previews(rows)
     return [MessageOut(**r) for r in rows]
+
+
+@api_router.get("/channels/{channel_id}/messages/search", response_model=list[MessageOut])
+async def search_channel_messages(
+    channel_id: str,
+    q: str = Query(..., min_length=1, max_length=80),
+    limit: int = Query(default=20, ge=1, le=50),
+    _: dict = Depends(get_current_user),
+):
+    channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    term = q.strip()
+    if not term:
+        raise HTTPException(status_code=400, detail="Search cannot be empty")
+
+    pattern = re.escape(term)
+    rows = (
+        await db.messages.find(
+            {
+                "channel_id": channel_id,
+                "$or": [
+                    {"text": {"$regex": pattern, "$options": "i"}},
+                    {"username_snapshot": {"$regex": pattern, "$options": "i"}},
+                ],
+            },
+            {"_id": 0},
+        )
+        .sort("created_at", -1)
+        .to_list(limit)
+    )
+    await _hydrate_reply_previews(rows)
+    return [MessageOut(**r) for r in rows]
+
+
+def _reply_preview(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "user_id": row["user_id"],
+        "username_snapshot": row["username_snapshot"],
+        "text": row.get("text") or "",
+        "attachment": row.get("attachment"),
+    }
+
+
+async def _hydrate_reply_previews(rows: list[dict]) -> None:
+    reply_ids = {
+        row.get("reply_to_id")
+        for row in rows
+        if row.get("reply_to_id") and not row.get("reply_to")
+    }
+    reply_ids.discard(None)
+    if not reply_ids:
+        return
+    previews: dict[str, dict] = {}
+    async for row in db.messages.find(
+        {"id": {"$in": list(reply_ids)}},
+        {
+            "_id": 0,
+            "id": 1,
+            "user_id": 1,
+            "username_snapshot": 1,
+            "text": 1,
+            "attachment": 1,
+        },
+    ):
+        previews[row["id"]] = _reply_preview(row)
+    for row in rows:
+        reply_id = row.get("reply_to_id")
+        if reply_id and reply_id in previews:
+            row["reply_to"] = previews[reply_id]
 
 
 async def _store_and_broadcast_message(
@@ -917,6 +1046,8 @@ async def _store_and_broadcast_message(
     user: dict,
     text: str,
     impersonated_by: Optional[dict] = None,
+    attachment: Optional[dict[str, Any]] = None,
+    reply_to: Optional[dict] = None,
 ) -> dict:
     msg_id = str(uuid.uuid4())
     # parse @mentions and resolve to existing users (case-insensitive)
@@ -944,8 +1075,14 @@ async def _store_and_broadcast_message(
         "created_at": now_utc().isoformat(),
         "mentioned_user_ids": mentioned_user_ids,
     }
+    if attachment:
+        msg["attachment"] = attachment
+    if reply_to:
+        msg["reply_to_id"] = reply_to["id"]
+        msg["reply_to"] = _reply_preview(reply_to)
     # Audit trail — only stored on the document; never broadcast to clients.
     persisted = msg.copy()
+    persisted.pop("reply_to", None)
     if impersonated_by:
         persisted["impersonated_by_user_id"] = impersonated_by["id"]
     await db.messages.insert_one(persisted)
@@ -1011,10 +1148,25 @@ async def post_message(
             raise HTTPException(status_code=403, detail="This channel is read-only.")
 
     text = payload.text.strip()
-    if not text:
+    attachment = payload.attachment.model_dump() if payload.attachment else None
+    if not text and not attachment:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
+
+    reply_to = None
+    if payload.reply_to_id:
+        reply_to = await db.messages.find_one(
+            {"id": payload.reply_to_id, "channel_id": channel_id}, {"_id": 0}
+        )
+        if not reply_to:
+            raise HTTPException(status_code=400, detail="Reply target not found.")
+
     msg = await _store_and_broadcast_message(
-        channel, author, text, impersonated_by=impersonated_by
+        channel,
+        author,
+        text,
+        impersonated_by=impersonated_by,
+        attachment=attachment,
+        reply_to=reply_to,
     )
     return MessageOut(**msg)
 
@@ -1558,6 +1710,80 @@ async def serve_avatar(user_id: str):
     )
 
 
+def _validate_message_media(data: bytes, content_type: str) -> dict:
+    allowed = {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
+    ctype = (content_type or "").lower()
+    if ctype not in allowed:
+        raise HTTPException(
+            status_code=415,
+            detail="Only PNG, JPEG, WEBP, or GIF images are accepted.",
+        )
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    if len(data) > MAX_MESSAGE_MEDIA_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image too large (max {MAX_MESSAGE_MEDIA_BYTES // (1024 * 1024)} MB).",
+        )
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.verify()
+        width, height = img.size
+        frames = getattr(img, "n_frames", 1)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not decode image: {exc}")
+    if ctype == "image/gif" and frames > MAX_GIF_FRAMES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"animated GIF has too many frames (max {MAX_GIF_FRAMES})",
+        )
+    return {"width": width, "height": height, "content_type": ctype}
+
+
+@api_router.post("/message-media", response_model=MessageAttachment)
+async def upload_message_media(
+    file: UploadFile = File(...),
+    _: dict = Depends(get_current_user),
+):
+    data = await file.read()
+    meta = _validate_message_media(data, file.content_type or "")
+    media_id = str(uuid.uuid4())
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    filename = (file.filename or "image").strip()[:120] or "image"
+    doc = {
+        "id": media_id,
+        "data": data,
+        "content_type": meta["content_type"],
+        "filename": filename,
+        "size": len(data),
+        "width": meta["width"],
+        "height": meta["height"],
+        "digest": digest,
+        "created_at": now_utc().isoformat(),
+    }
+    await db.message_blobs.insert_one(doc)
+    return MessageAttachment(
+        url=f"/api/message-media/{media_id}?v={digest}",
+        content_type=meta["content_type"],
+        filename=filename,
+        size=len(data),
+        width=meta["width"],
+        height=meta["height"],
+    )
+
+
+@app.get("/api/message-media/{media_id}")
+async def serve_message_media(media_id: str):
+    blob = await db.message_blobs.find_one({"id": media_id}, {"_id": 0})
+    if not blob:
+        raise HTTPException(status_code=404, detail="Not found")
+    return FastAPIResponse(
+        content=blob["data"],
+        media_type=blob.get("content_type", "application/octet-stream"),
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @api_router.post("/users/{user_id}/avatar")
 async def admin_upload_avatar(
     user_id: str,
@@ -1992,7 +2218,17 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
                 channel_id = data.get("channel_id")
                 text = (data.get("text") or "").strip()
                 imp_id = data.get("impersonate_user_id")
-                if not text or len(text) > 2000:
+                attachment = data.get("attachment") if isinstance(data.get("attachment"), dict) else None
+                reply_to_id = data.get("reply_to_id")
+                if attachment:
+                    try:
+                        attachment = MessageAttachment(**attachment).model_dump()
+                    except Exception:
+                        await websocket.send_json(
+                            {"type": "error", "message": "Invalid attachment."}
+                        )
+                        continue
+                if len(text) > 2000 or (not text and not attachment):
                     continue
                 # refresh user on each send to honor mute toggles
                 fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0})
@@ -2039,8 +2275,23 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
                     if channel.get("is_readonly"):
                         await websocket.send_json({"type": "error", "message": "This channel is read-only."})
                         continue
+                reply_to = None
+                if reply_to_id:
+                    reply_to = await db.messages.find_one(
+                        {"id": reply_to_id, "channel_id": channel["id"]}, {"_id": 0}
+                    )
+                    if not reply_to:
+                        await websocket.send_json(
+                            {"type": "error", "message": "Reply target not found."}
+                        )
+                        continue
                 await _store_and_broadcast_message(
-                    channel, author, text, impersonated_by=impersonated_by
+                    channel,
+                    author,
+                    text,
+                    impersonated_by=impersonated_by,
+                    attachment=attachment,
+                    reply_to=reply_to,
                 )
     except WebSocketDisconnect:
         pass
@@ -2418,6 +2669,7 @@ async def on_startup() -> None:
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
     await db.notifications.create_index("id", unique=True)
     await db.avatar_blobs.create_index("user_id", unique=True)
+    await db.message_blobs.create_index("id", unique=True)
     await seed_admin()
     await seed_main_channel()
 

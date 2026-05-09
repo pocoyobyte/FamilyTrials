@@ -33,12 +33,13 @@ export default function BellMenu({
   const [pulse, setPulse] = useState(false);
   const prevUnreadRef = useRef(unreadCount);
   useEffect(() => {
-    if (unreadCount > prevUnreadRef.current) {
+    const previous = prevUnreadRef.current;
+    prevUnreadRef.current = unreadCount;
+    if (unreadCount > previous) {
       setPulse(true);
       const t = setTimeout(() => setPulse(false), 1200);
       return () => clearTimeout(t);
     }
-    prevUnreadRef.current = unreadCount;
   }, [unreadCount]);
 
   const refresh = useCallback(async () => {
