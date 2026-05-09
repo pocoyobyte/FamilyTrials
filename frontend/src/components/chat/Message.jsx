@@ -12,12 +12,27 @@ function formatTime(iso) {
   }
 }
 
+/**
+ * Live-avatar message row.
+ *
+ * The author's avatar/username/color are looked up live from the running
+ * userMap (fed by online presence + WS profile_update + author snapshots).
+ * If the user has been removed from the system, we fall back to the
+ * snapshot fields stored on the message itself — preserving deleted-user
+ * rendering exactly as it was.
+ */
 export default function Message({ message, currentUserId, lookupUser, mentionLookup }) {
   const mentionsMe =
     Array.isArray(message.mentioned_user_ids) &&
     message.mentioned_user_ids.includes(currentUserId);
 
-  const popoverUser = (lookupUser && lookupUser(message.user_id)) || {
+  const live = lookupUser ? lookupUser(message.user_id) : null;
+  const username = live?.username ?? message.username_snapshot;
+  const avatarLetter = live?.avatar_letter ?? message.avatar_letter_snapshot;
+  const avatarColor = live?.avatar_color ?? message.avatar_color_snapshot;
+  const avatarUrl = live?.avatar_url ?? message.avatar_url_snapshot;
+
+  const popoverUser = live || {
     id: message.user_id,
     username: message.username_snapshot,
     avatar_color: message.avatar_color_snapshot,
@@ -27,7 +42,7 @@ export default function Message({ message, currentUserId, lookupUser, mentionLoo
   };
 
   const wrapperBase =
-    "group flex items-start gap-3 rounded-md px-4 py-2 transition-colors hover:bg-neutral-800/40";
+    "group flex items-start gap-3 rounded-md px-4 py-2 transition-colors hover:bg-neutral-800/40 scroll-mt-16";
   const wrapperAccent = mentionsMe
     ? "border-l-2 border-amber-400 bg-amber-500/5 hover:bg-amber-500/10"
     : "";
@@ -46,9 +61,9 @@ export default function Message({ message, currentUserId, lookupUser, mentionLoo
           className="cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <Avatar
-            letter={message.avatar_letter_snapshot}
-            color={message.avatar_color_snapshot}
-            url={message.avatar_url_snapshot}
+            letter={avatarLetter}
+            color={avatarColor}
+            url={avatarUrl}
             size="md"
           />
         </button>
@@ -62,7 +77,7 @@ export default function Message({ message, currentUserId, lookupUser, mentionLoo
               className="cursor-pointer text-base font-semibold text-neutral-50 hover:underline"
               style={{ fontFamily: "'Manrope', sans-serif" }}
             >
-              {message.username_snapshot}
+              {username}
             </button>
           </UserPopover>
           <span className="text-xs text-neutral-500">{formatTime(message.created_at)}</span>

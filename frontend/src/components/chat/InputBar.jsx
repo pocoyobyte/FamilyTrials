@@ -1,28 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Lock, Plus, Smile, SendHorizontal } from "lucide-react";
 import MentionAutocomplete from "@/components/chat/MentionAutocomplete";
-import { api } from "@/lib/api";
 
 const MAX_TEXTAREA_LINES = 6;
 
 /**
  * Find the active @-mention token immediately to the left of the caret. Returns
- * { token, start, end, query } or null. The token must start with `@` and be
+ * { start, end, query } or null. The token must start with `@` and be
  * preceded by start-of-string or whitespace.
  */
 function findMentionAtCaret(value, caret) {
   if (caret == null) return null;
   let i = caret - 1;
-  // walk back to find the most recent `@` not separated by whitespace/newline
   while (i >= 0) {
     const ch = value[i];
     if (ch === "@") {
       const prev = i > 0 ? value[i - 1] : " ";
       if (prev === " " || prev === "\n" || prev === "\t" || i === 0) {
         const query = value.slice(i + 1, caret);
-        // Bail if the query has whitespace — popover already closed
         if (/\s/.test(query)) return null;
-        // Limit query to alphanumerics/_/.
         if (!/^[A-Za-z0-9_.]*$/.test(query)) return null;
         return { start: i, end: caret, query };
       }
@@ -38,15 +34,17 @@ export default function InputBar({
   onSend,
   disabled = false,
   readonlyMessage = null,
+  // channelId is kept in the prop list for compatibility but mention fetching
+  // now happens once at the page level — this component never makes network
+  // calls during typing.
+  // eslint-disable-next-line no-unused-vars
   channelId = null,
+  mentionables = [],
 }) {
   const [text, setText] = useState("");
-  const [mention, setMention] = useState(null); // { start, end, query }
-  const [suggestions, setSuggestions] = useState([]);
+  const [mention, setMention] = useState(null);
   const [highlight, setHighlight] = useState(0);
   const taRef = useRef(null);
-  const lastQueryRef = useRef("");
-  const debounceRef = useRef(null);
 
   // Auto-grow up to MAX_TEXTAREA_LINES, then scroll.
   useEffect(() => {
@@ -59,32 +57,27 @@ export default function InputBar({
     el.style.overflowY = el.scrollHeight > maxH ? "auto" : "hidden";
   }, [text]);
 
-  // Debounced fetch of mention suggestions
-  useEffect(() => {
-    if (!mention) {
-      setSuggestions([]);
-      return;
-    }
-    const q = mention.query;
-    lastQueryRef.current = q;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams();
-        if (channelId) params.set("channel_id", channelId);
-        if (q) params.set("q", q);
-        params.set("limit", "8");
-        const { data } = await api.get(`/users/mentionable?${params}`);
-        // Stale-result guard
-        if (lastQueryRef.current !== q) return;
-        setSuggestions(data || []);
-        setHighlight(0);
-      } catch {
-        setSuggestions([]);
+  // Client-side filter of the prefetched mentionables. Prefix-match on
+  // username (case-insensitive); preserves the recent-author-first ordering
+  // returned by the server.
+  const suggestions = useMemo(() => {
+    if (!mention) return [];
+    const q = mention.query.toLowerCase();
+    if (!q) return mentionables.slice(0, 8);
+    const out = [];
+    for (const u of mentionables) {
+      if (u?.username && u.username.toLowerCase().startsWith(q)) {
+        out.push(u);
+        if (out.length >= 8) break;
       }
-    }, 120);
-    return () => clearTimeout(debounceRef.current);
-  }, [mention, channelId]);
+    }
+    return out;
+  }, [mention, mentionables]);
+
+  // Reset highlight when the suggestion set changes
+  useEffect(() => {
+    setHighlight(0);
+  }, [suggestions.length, mention?.query]);
 
   const updateMentionFromCaret = useCallback(() => {
     const el = taRef.current;
@@ -99,17 +92,16 @@ export default function InputBar({
     onSend(trimmed);
     setText("");
     setMention(null);
-    setSuggestions([]);
   };
 
   const insertSelection = useCallback(
     (user) => {
-      if (!mention) return;
+      if (!mention || !user) return;
       const before = text.slice(0, mention.start);
       const after = text.slice(mention.end);
       const next = `${before}@${user.username} ${after}`;
       setText(next);
-      const newCaret = mention.start + user.username.length + 2; // @ + name + space
+      const newCaret = mention.start + user.username.length + 2;
       requestAnimationFrame(() => {
         const el = taRef.current;
         if (el) {
@@ -118,7 +110,6 @@ export default function InputBar({
         }
       });
       setMention(null);
-      setSuggestions([]);
     },
     [mention, text],
   );
@@ -146,7 +137,6 @@ export default function InputBar({
       if (e.key === "Escape") {
         e.preventDefault();
         setMention(null);
-        setSuggestions([]);
         return;
       }
     }
@@ -158,7 +148,6 @@ export default function InputBar({
 
   const onChange = (e) => {
     setText(e.target.value);
-    // Defer to next tick so selectionStart reflects the change
     requestAnimationFrame(updateMentionFromCaret);
   };
 
@@ -208,11 +197,7 @@ export default function InputBar({
           onKeyDown={onKeyDown}
           onClick={updateMentionFromCaret}
           onSelect={updateMentionFromCaret}
-          onBlur={() => {
-            // close popover on blur (with a small delay so the click on a row
-            // can register first via mousedown)
-            setTimeout(() => setMention(null), 150);
-          }}
+          onBlur={() => setTimeout(() => setMention(null), 150)}
           placeholder={disabled ? "you can't send right now" : "Type a message..."}
           disabled={disabled}
           maxLength={2000}

@@ -116,7 +116,9 @@ code {
     animation: mention-pulse 2s ease-out;
 }
 
-/* Sonner: keep the X close button visible at all times (default is on hover only). */
+/* Sonner: keep the X close button visible at all times AND positioned on the
+ * top-right edge of the toast card (default sonner behaviour is bottom-left,
+ * hover-only). */
 [data-sonner-toaster] [data-sonner-toast] [data-close-button] {
     opacity: 1 !important;
     transform: none !important;
@@ -127,6 +129,10 @@ code {
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    /* override sonner's default left-side anchoring */
+    left: auto !important;
+    right: -8px !important;
+    top: -8px !important;
 }
 [data-sonner-toaster] [data-sonner-toast] [data-close-button] svg {
     width: 14px;

@@ -1,0 +1,44 @@
+{
+  "summary": "Phase 2.5 polish round 2 (6 bugs). Bugs 1, 2, 3 (code), 4 verified PASS. Bug 5 (bio overflow) NOT IMPLEMENTED — confirmed reproducing the original screenshot. Bug 6 (consistent role labels) PARTIALLY IMPLEMENTED — popover and YOUR PROFILE show role; online-list member rows have no role chip; muted/banned states lack the requested yellow/red accents.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "UserPopover (chat/UserPopover.jsx)", "issue": "Bug 5 NOT FIXED — bio div has no overflow-wrap/word-break/white-space rules and no max-height. A 280-char single-token bio (xxxxxxxxxx...) renders with bioScrollW=1976px vs bioClientW=286px, slicing horizontally across the entire viewport (overflow into sidebar — exactly the screenshot the user reported). Required: overflow-wrap:anywhere; word-break:break-word; white-space:pre-wrap; max-h-32 overflow-y-auto applied to [data-testid='user-popover-bio'].", "selector": "[data-testid='user-popover-bio']", "priority": "HIGH"},
+      {"component": "SidebarContent online list (chat/SidebarContent.jsx)", "issue": "Bug 6 partial — admin rows show 'ADMIN' chip but member rows show NO role chip. Spec asks for a tiny role chip/badge to the right of the username for ALL users (admins keep ADMIN, members get a 'Member' chip).", "selector": "[data-testid='chat-sidebar-online-user']", "priority": "MEDIUM"},
+      {"component": "UserPopover muted/banned styling", "issue": "Bug 6 — current code renders ' \u00b7 muted' lowercase with no color accent and has no banned branch at all. Spec: 'Member \u00b7 Muted' with Muted in yellow accent; 'Banned' in red.", "selector": "[data-testid='user-popover'] role line", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "UserPopover", "issues": ["Bio horizontally overflows popover and viewport when long unbroken string — see attached screenshot evidence (popText shows raw 280-char xxxxx... beyond popRight=372 onto the chat surface)"]}
+    ]
+  },
+  "verified_passing": {
+    "bug1_layout": "Header bottom = 56 (h-14), scroll top = 56, firstMsgTop=72 when scrolled to top => firstMsgFullyVisible=true. scrollPaddingTop=64px confirmed on chat-scroll. msgCount=30 channel scrolled fine.",
+    "bug2_toast_x_position": "CSS [data-sonner-toaster] [data-sonner-toast] [data-close-button] { left:auto !important; right:-8px !important; top:-8px !important; opacity:1 !important; } compiled into stylesheet at index.css:122. Prior iteration captured fromRight=-7 vs fromLeft=343. Could not retrigger live toast this run because Edit-Profile validation rejected (avatar_url field issue, unrelated) — CSS rule confirmed.",
+    "bug3_live_avatar_code": "Message.jsx uses lookupUser(message.user_id) and falls back to *_snapshot fields. Chat.jsx wires WS profile_update to patch userMap and mentionables. Multi-browser end-to-end NOT executed by this agent — single-browser color PATCH succeeded (status 200, prev 'pink' -> '#ff4488') but Hero has avatar_url so color is not the visible attribute (avatar bg = transparent because image is shown). Recommend main agent verify live in two browsers or change avatar_letter/url instead of color.",
+    "bug4_instant_mention_autocomplete": "PASS. Typed '@' -> popover opens same frame (8 options). Typed 'H' -> 1 option. Typed 'e' -> still client-filtered. Across the whole typing session DevTools observed 0 /api/users/mentionable requests (network_calls_during_typing=0). Instant filtering confirmed."
+  },
+  "test_report_links": ["/app/backend/tests/phase25_polish_test.py", "/app/test_reports/pytest/phase25_polish_results.xml"],
+  "action_items": [
+    "Bug 5: In /app/frontend/src/components/chat/UserPopover.jsx, change the bio div to className='border-t border-neutral-800 px-4 py-3 text-sm leading-relaxed text-neutral-300 max-h-32 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere]'. Also drop the popover content max-w to keep the card width capped (w-72 already caps it; the bio inner just needs the wrap rules).",
+    "Bug 6a: In /app/frontend/src/components/chat/SidebarContent.jsx online-list <li> render, replace the conditional 'admin' badge with a role chip that always renders: admin => indigo 'ADMIN' chip (existing styling), member => neutral 'MEMBER' chip (smaller/muted). Keep ml-auto so it sits to the right of the username.",
+    "Bug 6b: In /app/frontend/src/components/chat/UserPopover.jsx role line, branch on user.is_banned (render 'Banned' in red text-red-400) > user.is_muted (render 'Member \u00b7 Muted' with Muted as <span className='text-amber-400'>) > role admin/member as today. Capitalize 'Muted'.",
+    "Bug 3 retest: After fixes land, run a true two-browser test (Hero in A, member in B). Member sends a message, then uploads a NEW avatar. Verify Hero's view of the historical message updates within ~2s without refresh.",
+    "Unrelated regression noticed: Edit Profile in the right side panel ships an inline error 'avatar_url must be http(s):// or data:image/...' even when the prefilled value is a valid '/api/avatars/<id>' relative URL (see screenshot in iteration 5 run). This blocks Save and likely needs the validator to accept same-origin /api/avatars/* paths."
+  ],
+  "critical_code_review_comments": [
+    "UserPopover.jsx bio rendering must always apply word-break and overflow-wrap; otherwise any user can break the entire chat layout by saving a long-token bio (security/abuse vector — moderation hard if you can't even see the offender's profile).",
+    "Avatar bio field has no server-side length cap visible in UI (form shows 280/280 max so client-capped) — fine, but consider also server-side enforcement.",
+    "Edit Profile panel validation regex for avatar_url rejects /api/avatars/* server-relative URLs even though the API itself returns those for uploaded files — see error toast/inline above.",
+    "server.py still ~1565 lines (carryover from iteration 4); modularize into routers/* + deps.py.",
+    "SidebarContent online-list role chip is currently admin-only — making it consistent (member chip too) will also help differentiate member ranks down the line."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "67% (4/6 bugs fully verified passing; Bug 5 fails; Bug 6 partial)"},
+  "test_credentials": "Admin: Hero / wppq2001..  (seeded). Test member created during run: bio_t_<ts> / testpass — DELETED at end of run.",
+  "seed_data_creation": "Created and DELETED bio_t_<ts> member to PATCH a 280-char xxxxx... bio for Bug 5 reproduction. Hero's avatar_color was toggled to '#ff4488' during Bug 3 test — main agent may want to revert.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Bug 5 reproduction script: as Hero, POST /api/users {username,password,role:'member'}, PATCH that user's bio with 'x'*280, then in Chat.jsx click any chat-message-username -> [data-testid='user-popover-bio']. Inspect bio.scrollWidth vs bio.clientWidth — currently 1976 vs 286. After fix, scrollWidth must equal clientWidth and bio must visibly wrap. Bug 3 multi-browser test still owed by next agent — Hero uses image avatar, so test by uploading a fresh avatar image (or change avatar_letter for a non-image-avatar member) rather than avatar_color, so the live change is visually detectable.",
+  "rca of the issue": "Bug 5 root cause: the bio container in /app/frontend/src/components/chat/UserPopover.jsx (lines 49-54) renders plain {user.bio} inside a div whose only typographic classes are 'text-sm leading-relaxed text-neutral-300'. There is no break-words / overflow-wrap / pre-wrap, no max-height, and no overflow-y. A long unbroken token therefore expands the inner div to its scrollWidth (1976px observed), which renders past the popover's w-72 (288px) cap because nothing constrains the children width. The popover wrapper itself stays at 288px, but the absolute-positioned inner content is allowed to bleed out. Mitigation in action_items above."
+}

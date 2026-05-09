@@ -1177,7 +1177,7 @@ class BulkUsersIn(BaseModel):
 async def mentionable_users(
     channel_id: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=""),
-    limit: int = Query(default=8, ge=1, le=50),
+    limit: int = Query(default=8, ge=1, le=500),
     current_user: dict = Depends(get_current_user),
 ):
     """Suggestions for the @-mention popover in the message composer.

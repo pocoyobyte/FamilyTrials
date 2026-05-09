@@ -36,6 +36,10 @@ export default function Chat() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [scrollToId, setScrollToId] = useState(null);
+  // Channel-scoped @-mention suggestions, prefetched once per channel and
+  // refreshed in the background on relevant WS events. The popover always
+  // serves from this cache so it opens instantly with zero network latency.
+  const [mentionables, setMentionables] = useState([]);
   // userMap accrues full user objects from any source (online list, message
   // author snapshots, mention payloads, /me) so mention pills always resolve.
   const [userMap, setUserMap] = useState({});
@@ -95,6 +99,46 @@ export default function Chat() {
   useEffect(() => {
     reloadChannels();
   }, [reloadChannels]);
+
+  // Fetch the full mentionable list for the active channel. Called on channel
+  // switch and (debounced) after WS events that could change the list.
+  const refreshMentionables = useCallback(async () => {
+    if (!activeChannelIdRef.current) return;
+    try {
+      const params = new URLSearchParams();
+      params.set("channel_id", activeChannelIdRef.current);
+      params.set("limit", "200");
+      const { data } = await api.get(`/users/mentionable?${params}`);
+      setMentionables(data || []);
+    } catch {
+      // ignore — popover will still open with whatever is cached
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeChannelId) return;
+    refreshMentionables();
+  }, [activeChannelId, refreshMentionables]);
+
+  // Coalesce burst-y refreshes so we don't hammer the server during rapid
+  // presence/profile churn.
+  const mentionablesRefreshRef = useRef(null);
+  const scheduleMentionablesRefresh = useCallback(() => {
+    if (mentionablesRefreshRef.current) return;
+    mentionablesRefreshRef.current = setTimeout(() => {
+      mentionablesRefreshRef.current = null;
+      refreshMentionables();
+    }, 400);
+  }, [refreshMentionables]);
+
+  useEffect(() => {
+    return () => {
+      if (mentionablesRefreshRef.current) {
+        clearTimeout(mentionablesRefreshRef.current);
+        mentionablesRefreshRef.current = null;
+      }
+    };
+  }, []);
 
   // Helper: ingest message snapshot authors into userMap
   const ingestMessageAuthors = useCallback((msgs) => {
@@ -201,9 +245,11 @@ export default function Chat() {
           setOnlineUsers((prev) =>
             prev.some((u) => u.id === data.user.id) ? prev : [...prev, data.user],
           );
+          scheduleMentionablesRefresh();
           break;
         case "presence_leave":
           setOnlineUsers((prev) => prev.filter((u) => u.id !== data.user_id));
+          scheduleMentionablesRefresh();
           break;
         case "presence_update":
           setOnlineUsers((prev) =>
@@ -215,7 +261,13 @@ export default function Chat() {
             prev.map((u) => (u.id === data.user.id ? { ...u, ...data.user } : u)),
           );
           setUserMap((prev) => ({ ...prev, [data.user.id]: { ...prev[data.user.id], ...data.user } }));
+          // Patch the mentionables cache in-place so avatars/usernames update
+          // instantly without waiting for the background refetch.
+          setMentionables((prev) =>
+            prev.map((u) => (u.id === data.user.id ? { ...u, ...data.user } : u)),
+          );
           if (user?.id === data.user.id) refresh();
+          scheduleMentionablesRefresh();
           break;
         case "message": {
           const m = data.message;
@@ -241,6 +293,11 @@ export default function Chat() {
           setChannels((prev) =>
             prev.some((c) => c.id === data.channel.id) ? prev : [...prev, data.channel],
           );
+          scheduleMentionablesRefresh();
+          break;
+        case "user_created":
+          // Just nudge the mentionables cache; no other UI is bound to this.
+          scheduleMentionablesRefresh();
           break;
         case "channel_updated":
           setChannels((prev) =>
@@ -311,7 +368,7 @@ export default function Chat() {
         // noop
       }
     };
-  }, [user, logout, navigate, refresh, reloadChannels, ingestMessageAuthors, recordScrollState]);
+  }, [user, logout, navigate, refresh, reloadChannels, ingestMessageAuthors, recordScrollState, scheduleMentionablesRefresh]);
 
   useEffect(() => {
     connectWs();
@@ -494,7 +551,7 @@ export default function Chat() {
       {/* Main column — proper flex chain with min-h-0 so the message scroll
           area takes only the remaining space, no overlap with header/input. */}
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center md:contents">
+        <div className="flex shrink-0 items-center">
           <button
             type="button"
             data-testid="chat-mobile-menu-btn"
@@ -528,7 +585,7 @@ export default function Chat() {
           ref={scrollHostRef}
           data-testid="chat-scroll"
           onScroll={recordScrollState}
-          className="min-h-0 flex-1 overflow-y-auto"
+          className="min-h-0 flex-1 overflow-y-auto [scroll-padding-top:4rem]"
         >
           <MessageList
             messages={messages}
@@ -555,6 +612,7 @@ export default function Chat() {
             disabled={isReadonly || isMuted}
             readonlyMessage={readonlyMessage}
             channelId={activeChannelId}
+            mentionables={mentionables}
           />
         </div>
       </div>
