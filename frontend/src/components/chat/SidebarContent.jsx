@@ -7,10 +7,18 @@ import {
   AtSign,
   Moon,
   LogOut,
+  Shield,
 } from "lucide-react";
 import Avatar from "@/components/chat/Avatar";
 
-function ProfileAction({ icon: Icon, label, onClick, danger = false, testid }) {
+const STATUS_DOTS = {
+  online: "bg-green-500",
+  idle: "bg-amber-500",
+  dnd: "bg-red-500",
+  invisible: "bg-neutral-500",
+};
+
+function ProfileAction({ icon: Icon, label, onClick, danger = false, accent = false, testid }) {
   return (
     <button
       type="button"
@@ -19,7 +27,9 @@ function ProfileAction({ icon: Icon, label, onClick, danger = false, testid }) {
       className={`flex w-full items-center gap-3 rounded-md px-2 py-2 text-sm transition-colors ${
         danger
           ? "text-red-500 hover:bg-red-500/10 hover:text-red-400"
-          : "text-neutral-300 hover:bg-neutral-800 hover:text-neutral-50"
+          : accent
+            ? "text-indigo-300 hover:bg-indigo-500/10 hover:text-indigo-200"
+            : "text-neutral-300 hover:bg-neutral-800 hover:text-neutral-50"
       }`}
     >
       <Icon className="h-4 w-4" />
@@ -28,12 +38,16 @@ function ProfileAction({ icon: Icon, label, onClick, danger = false, testid }) {
   );
 }
 
-export default function SidebarContent({ onlineUsers, currentUser, onLogout }) {
+export default function SidebarContent({
+  onlineUsers,
+  currentUser,
+  onLogout,
+  onOpenAdmin,
+  onPanel,
+}) {
+  const isAdmin = currentUser?.role === "admin";
   return (
-    <div
-      data-testid="chat-sidebar"
-      className="flex h-full flex-col bg-neutral-950"
-    >
+    <div data-testid="chat-sidebar" className="flex h-full flex-col bg-neutral-950">
       <div className="px-5 pt-5 pb-2">
         <h2
           data-testid="chat-sidebar-online-header"
@@ -65,6 +79,10 @@ export default function SidebarContent({ onlineUsers, currentUser, onLogout }) {
               ringClass="ring-neutral-950"
             />
             <span className="truncate text-sm text-neutral-200">{u.username}</span>
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${STATUS_DOTS[u.status] || "bg-green-500"}`}
+              title={u.status}
+            />
             {u.role === "admin" && (
               <span className="ml-auto rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
                 admin
@@ -105,7 +123,8 @@ export default function SidebarContent({ onlineUsers, currentUser, onLogout }) {
             <button
               type="button"
               data-testid="profile-edit-btn"
-              aria-label="edit profile (coming soon)"
+              aria-label="edit profile"
+              onClick={() => onPanel?.("edit-full")}
               className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
             >
               <Pencil className="h-4 w-4" />
@@ -114,30 +133,44 @@ export default function SidebarContent({ onlineUsers, currentUser, onLogout }) {
         )}
 
         <div className="px-3 pb-14">
+          {isAdmin && (
+            <ProfileAction
+              testid="profile-admin-link"
+              icon={Shield}
+              label="Admin"
+              accent
+              onClick={onOpenAdmin}
+            />
+          )}
           <ProfileAction
             testid="profile-set-status-btn"
             icon={CircleDot}
             label="Set Status"
+            onClick={() => onPanel?.("status")}
           />
           <ProfileAction
             testid="profile-edit-profile-btn"
             icon={UserCog}
             label="Edit Profile"
+            onClick={() => onPanel?.("edit-full")}
           />
           <ProfileAction
             testid="profile-change-avatar-btn"
             icon={ImagePlus}
             label="Change Avatar"
+            onClick={() => onPanel?.("edit-avatar")}
           />
           <ProfileAction
             testid="profile-change-username-btn"
             icon={AtSign}
             label="Change Username"
+            onClick={() => onPanel?.("edit-username")}
           />
           <ProfileAction
             testid="profile-appearance-btn"
             icon={Moon}
             label="Appearance (Dark)"
+            onClick={() => onPanel?.("appearance")}
           />
           <ProfileAction
             testid="profile-logout-btn"

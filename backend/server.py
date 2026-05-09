@@ -244,6 +244,77 @@ class InviteOut(BaseModel):
     created_at: str
 
 
+class UserCreate(BaseModel):
+    username: str
+    password: str
+    tag: Optional[str] = None
+    role: str = "member"
+
+    @field_validator("username")
+    @classmethod
+    def _user(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2 or len(v) > 24:
+            raise ValueError("username must be 2-24 chars")
+        if not all(c.isalnum() or c in "._-" for c in v):
+            raise ValueError("username can only contain letters, digits, . _ -")
+        return v
+
+    @field_validator("password")
+    @classmethod
+    def _pw(cls, v: str) -> str:
+        if len(v) < 6:
+            raise ValueError("password must be at least 6 chars")
+        return v
+
+    @field_validator("role")
+    @classmethod
+    def _role(cls, v: str) -> str:
+        if v not in ("admin", "member"):
+            raise ValueError("role must be admin or member")
+        return v
+
+
+class UserPatch(BaseModel):
+    """Optional fields for self-edit or admin-edit. The server filters/validates
+    each field based on whether the caller is admin or self."""
+
+    username: Optional[str] = None
+    password: Optional[str] = None
+    tag: Optional[str] = None
+    avatar_color: Optional[str] = None
+    avatar_letter: Optional[str] = None
+    status: Optional[str] = None
+    role: Optional[str] = None
+    is_banned: Optional[bool] = None
+    is_muted: Optional[bool] = None
+
+
+class BatchPatch(BaseModel):
+    user_ids: list[str]
+    patch: UserPatch
+
+
+class ChannelCreate(BaseModel):
+    name: str
+    is_readonly: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 1 or len(v) > 32:
+            raise ValueError("name must be 1-32 chars")
+        if not all(c.isalnum() or c in "._-" for c in v):
+            raise ValueError("name can only contain letters, digits, . _ -")
+        return v
+
+
+class ChannelPatch(BaseModel):
+    name: Optional[str] = None
+    is_readonly: Optional[bool] = None
+
+
 # --------------------------------------------------------------------------- #
 # Auth dependencies
 # --------------------------------------------------------------------------- #
@@ -269,6 +340,18 @@ async def require_admin(current_user: dict = Depends(get_current_user)) -> dict:
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin only")
     return current_user
+
+
+# Field-access policy: only admins can change role/ban/mute. Self-edit allowed
+# for username/password/tag/avatar/status. Hero is protected from ban/demote/remove.
+STATUS_CHOICES = {"online", "idle", "dnd", "invisible"}
+ADMIN_ONLY_FIELDS = {"role", "is_banned", "is_muted"}
+HERO_USERNAME = "Hero"
+
+
+def hero_guard(user_doc: dict, action: str) -> None:
+    if user_doc.get("username") == HERO_USERNAME:
+        raise HTTPException(status_code=403, detail=f"Hero cannot be {action}.")
 
 
 # --------------------------------------------------------------------------- #
@@ -321,6 +404,17 @@ class ConnectionManager:
         for uid, ws in dead:
             await self.disconnect(ws, uid)
 
+    async def kick_user(self, user_id: str) -> None:
+        """Force-close every socket for the given user. Used after ban / remove."""
+        async with self._lock:
+            sockets = list(self._sockets.get(user_id, set()))
+        for ws in sockets:
+            try:
+                await ws.close(code=status.WS_1008_POLICY_VIOLATION)
+            except Exception:
+                pass
+        # The WS handler's `finally` block calls disconnect() and broadcasts presence_leave.
+
 
 manager = ConnectionManager()
 
@@ -332,7 +426,7 @@ manager = ConnectionManager()
 
 @api_router.get("/")
 async def root():
-    return {"app": "InviteChat", "phase": 1}
+    return {"app": "InviteChat", "phase": 2}
 
 
 @api_router.post("/auth/login", response_model=UserOut)
@@ -355,6 +449,8 @@ async def redeem(payload: RedeemIn, response: Response):
         raise HTTPException(status_code=404, detail="Invite code not found")
     if code_doc.get("redeemed_by"):
         raise HTTPException(status_code=400, detail="Invite code already used")
+    if code_doc.get("revoked"):
+        raise HTTPException(status_code=400, detail="Invite code has been revoked")
 
     existing = await db.users.find_one({"username": payload.username}, {"_id": 0})
     if existing:
@@ -468,21 +564,400 @@ async def _store_and_broadcast_message(channel: dict, user: dict, text: str) -> 
 async def post_message(
     channel_id: str,
     payload: MessageIn,
+    impersonate_user_id: Optional[str] = Query(default=None),
     current_user: dict = Depends(get_current_user),
 ):
     channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
     if not channel:
         raise HTTPException(status_code=404, detail="Channel not found")
-    if current_user.get("is_muted"):
-        raise HTTPException(status_code=403, detail="You are muted in this server.")
-    if channel.get("is_readonly") and current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="This channel is read-only.")
+
+    is_admin = current_user.get("role") == "admin"
+    # Phase-3 hook: admin may send as another user. Ignored for non-admins.
+    author = current_user
+    if impersonate_user_id and is_admin:
+        target = await db.users.find_one({"id": impersonate_user_id}, {"_id": 0})
+        if target:
+            author = target
+
+    if not is_admin:
+        if current_user.get("is_muted"):
+            raise HTTPException(status_code=403, detail="You are muted in this server.")
+        if channel.get("is_readonly"):
+            raise HTTPException(status_code=403, detail="This channel is read-only.")
 
     text = payload.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
-    msg = await _store_and_broadcast_message(channel, current_user, text)
+    msg = await _store_and_broadcast_message(channel, author, text)
     return MessageOut(**msg)
+
+
+# --------------------------------------------------------------------------- #
+# Routes — admin: users, channels, invites
+# --------------------------------------------------------------------------- #
+
+
+def _user_full(u: dict, online_ids: set[str]) -> dict:
+    return {
+        "id": u["id"],
+        "username": u["username"],
+        "tag": u["tag"],
+        "role": u["role"],
+        "avatar_color": u["avatar_color"],
+        "avatar_letter": u["avatar_letter"],
+        "status": u.get("status", "online"),
+        "is_banned": bool(u.get("is_banned", False)),
+        "is_muted": bool(u.get("is_muted", False)),
+        "created_at": u.get("created_at", ""),
+        "online": u["id"] in online_ids,
+    }
+
+
+@api_router.get("/users")
+async def list_users(
+    q: Optional[str] = Query(default=None),
+    banned: Optional[bool] = Query(default=None),
+    muted: Optional[bool] = Query(default=None),
+    online: Optional[bool] = Query(default=None),
+    _: dict = Depends(require_admin),
+):
+    query: dict = {}
+    if banned is not None:
+        query["is_banned"] = banned
+    if muted is not None:
+        query["is_muted"] = muted
+    if q:
+        query["username"] = {"$regex": q, "$options": "i"}
+    rows = (
+        await db.users.find(query, {"_id": 0, "password_hash": 0})
+        .sort("created_at", -1)
+        .to_list(2000)
+    )
+    online_ids = {u["id"] for u in manager.online_users()}
+    out = [_user_full(r, online_ids) for r in rows]
+    if online is not None:
+        out = [u for u in out if u["online"] == online]
+    return out
+
+
+@api_router.post("/users")
+async def admin_create_user(payload: UserCreate, _: dict = Depends(require_admin)):
+    existing = await db.users.find_one({"username": payload.username}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=409, detail="Username already taken")
+    user_id = str(uuid.uuid4())
+    user_doc = {
+        "id": user_id,
+        "username": payload.username,
+        "password_hash": hash_password(payload.password),
+        "role": payload.role,
+        "tag": (payload.tag or generate_tag())[:8],
+        "avatar_color": avatar_color_for(payload.username),
+        "avatar_letter": avatar_letter_for(payload.username),
+        "status": "online",
+        "is_banned": False,
+        "is_muted": False,
+        "created_at": now_utc().isoformat(),
+    }
+    await db.users.insert_one(user_doc)
+    await manager.broadcast({"type": "user_created", "user": public_user(user_doc)})
+    return _user_full(user_doc, set())
+
+
+def _validate_patch_for_actor(target: dict, patch: dict, actor: dict) -> dict:
+    """Filter & validate patch fields based on who the actor is.
+    Self can edit visual/identity fields; admin can edit everything except
+    Hero-protected demote/ban which is enforced separately."""
+    is_admin = actor.get("role") == "admin"
+    is_self = actor["id"] == target["id"]
+    if not (is_admin or is_self):
+        raise HTTPException(status_code=403, detail="Cannot edit this user")
+
+    out: dict = {}
+    for k, v in patch.items():
+        if v is None:
+            continue
+        if k in ADMIN_ONLY_FIELDS and not is_admin:
+            continue  # silently drop forbidden fields for self-edit
+        out[k] = v
+
+    if "status" in out and out["status"] not in STATUS_CHOICES:
+        raise HTTPException(
+            status_code=400, detail=f"status must be one of {sorted(STATUS_CHOICES)}"
+        )
+    if "role" in out and out["role"] not in ("admin", "member"):
+        raise HTTPException(status_code=400, detail="role must be admin or member")
+    if "username" in out:
+        u = (out["username"] or "").strip()
+        if len(u) < 2 or len(u) > 24:
+            raise HTTPException(status_code=400, detail="username must be 2-24 chars")
+        if not all(c.isalnum() or c in "._-" for c in u):
+            raise HTTPException(
+                status_code=400,
+                detail="username can only contain letters, digits, . _ -",
+            )
+        out["username"] = u
+    if "password" in out and len(out["password"]) < 6:
+        raise HTTPException(status_code=400, detail="password must be at least 6 chars")
+    if "avatar_letter" in out:
+        out["avatar_letter"] = (out["avatar_letter"] or "?").strip()[:1].upper() or "?"
+    if "tag" in out:
+        out["tag"] = (out["tag"] or "").strip()[:8]
+    return out
+
+
+async def _apply_patch(target: dict, patch_clean: dict) -> dict:
+    """Apply validated patch to a user, broadcast WS events for visible changes."""
+    # Hero protection
+    if target.get("username") == HERO_USERNAME:
+        if patch_clean.get("is_banned") is True:
+            hero_guard(target, "banned")
+        if patch_clean.get("role") == "member":
+            hero_guard(target, "demoted")
+
+    # username uniqueness
+    if (
+        "username" in patch_clean
+        and patch_clean["username"] != target["username"]
+    ):
+        clash = await db.users.find_one(
+            {"username": patch_clean["username"]}, {"_id": 0}
+        )
+        if clash:
+            raise HTTPException(status_code=409, detail="Username already taken")
+
+    update: dict = {}
+    for k, v in patch_clean.items():
+        if k == "password":
+            update["password_hash"] = hash_password(v)
+        else:
+            update[k] = v
+
+    if not update:
+        return target
+    await db.users.update_one({"id": target["id"]}, {"$set": update})
+    fresh = await db.users.find_one({"id": target["id"]}, {"_id": 0})
+
+    if "is_banned" in update and update["is_banned"]:
+        await manager.broadcast({"type": "user_banned", "user_id": fresh["id"]})
+        await manager.kick_user(fresh["id"])
+    if "is_muted" in update:
+        await manager.broadcast(
+            {
+                "type": "user_muted",
+                "user_id": fresh["id"],
+                "is_muted": fresh.get("is_muted", False),
+            }
+        )
+    if "status" in update:
+        await manager.broadcast(
+            {
+                "type": "presence_update",
+                "user_id": fresh["id"],
+                "status": fresh.get("status", "online"),
+            }
+        )
+    if any(k in update for k in ("username", "tag", "avatar_color", "avatar_letter", "role")):
+        await manager.broadcast({"type": "profile_update", "user": public_user(fresh)})
+    return fresh
+
+
+@api_router.patch("/users/{user_id}")
+async def patch_user(
+    user_id: str,
+    patch: UserPatch,
+    current_user: dict = Depends(get_current_user),
+):
+    target = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    clean = _validate_patch_for_actor(
+        target, patch.model_dump(exclude_unset=True), current_user
+    )
+    fresh = await _apply_patch(target, clean)
+    online_ids = {u["id"] for u in manager.online_users()}
+    return _user_full(fresh, online_ids)
+
+
+@api_router.delete("/users/{user_id}")
+async def delete_user(user_id: str, _: dict = Depends(require_admin)):
+    target = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    hero_guard(target, "removed")
+    await db.users.delete_one({"id": user_id})
+    await manager.broadcast({"type": "user_removed", "user_id": user_id})
+    await manager.kick_user(user_id)
+    return {"ok": True}
+
+
+@api_router.post("/users/batch")
+async def batch_users(
+    body: BatchPatch, current_user: dict = Depends(require_admin)
+):
+    if not body.user_ids:
+        return {"updated": 0, "skipped": 0, "results": []}
+    patch_dict = body.patch.model_dump(exclude_unset=True)
+    results: list[dict] = []
+    skipped = 0
+    online_ids = {u["id"] for u in manager.online_users()}
+    for uid in body.user_ids:
+        target = await db.users.find_one({"id": uid}, {"_id": 0})
+        if not target:
+            skipped += 1
+            continue
+        try:
+            clean = _validate_patch_for_actor(target, patch_dict, current_user)
+            fresh = await _apply_patch(target, clean)
+            results.append(_user_full(fresh, online_ids))
+        except HTTPException:
+            # skip individual failures (e.g. Hero protection); keep batch resilient
+            skipped += 1
+            continue
+    return {"updated": len(results), "skipped": skipped, "results": results}
+
+
+# --- channels admin ---
+
+
+@api_router.post("/channels")
+async def create_channel(
+    payload: ChannelCreate, _: dict = Depends(require_admin)
+):
+    existing = await db.channels.find_one({"name": payload.name}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=409, detail="Channel name already exists")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "name": payload.name,
+        "is_readonly": payload.is_readonly,
+        "created_at": now_utc().isoformat(),
+    }
+    await db.channels.insert_one(doc)
+    out = {"id": doc["id"], "name": doc["name"], "is_readonly": doc["is_readonly"]}
+    await manager.broadcast({"type": "channel_created", "channel": out})
+    return out
+
+
+@api_router.patch("/channels/{channel_id}")
+async def patch_channel(
+    channel_id: str,
+    payload: ChannelPatch,
+    _: dict = Depends(require_admin),
+):
+    channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    upd: dict = {}
+    if payload.name is not None and payload.name != channel["name"]:
+        if channel["name"] == "Main":
+            raise HTTPException(status_code=400, detail="Cannot rename Main")
+        new_name = payload.name.strip()
+        if not (1 <= len(new_name) <= 32) or not all(
+            c.isalnum() or c in "._-" for c in new_name
+        ):
+            raise HTTPException(status_code=400, detail="Invalid channel name")
+        clash = await db.channels.find_one({"name": new_name}, {"_id": 0})
+        if clash:
+            raise HTTPException(status_code=409, detail="Channel name already exists")
+        upd["name"] = new_name
+    if payload.is_readonly is not None:
+        upd["is_readonly"] = bool(payload.is_readonly)
+    if not upd:
+        return {
+            "id": channel["id"],
+            "name": channel["name"],
+            "is_readonly": channel.get("is_readonly", False),
+        }
+    await db.channels.update_one({"id": channel_id}, {"$set": upd})
+    fresh = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+    out = {
+        "id": fresh["id"],
+        "name": fresh["name"],
+        "is_readonly": fresh.get("is_readonly", False),
+    }
+    await manager.broadcast({"type": "channel_updated", "channel": out})
+    return out
+
+
+@api_router.delete("/channels/{channel_id}")
+async def delete_channel(
+    channel_id: str, _: dict = Depends(require_admin)
+):
+    channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    if channel["name"] == "Main":
+        raise HTTPException(status_code=400, detail="Main cannot be deleted")
+    await db.channels.delete_one({"id": channel_id})
+    await db.messages.delete_many({"channel_id": channel_id})
+    await manager.broadcast({"type": "channel_deleted", "channel_id": channel_id})
+    return {"ok": True}
+
+
+@api_router.post("/channels/{channel_id}/clear")
+async def clear_channel(
+    channel_id: str, _: dict = Depends(require_admin)
+):
+    channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    res = await db.messages.delete_many({"channel_id": channel_id})
+    await manager.broadcast({"type": "channel_cleared", "channel_id": channel_id})
+    return {"ok": True, "deleted": res.deleted_count}
+
+
+# --- invites admin ---
+
+
+@api_router.get("/invites")
+async def list_invites(_: dict = Depends(require_admin)):
+    rows = (
+        await db.invite_codes.find({}, {"_id": 0})
+        .sort("created_at", -1)
+        .to_list(500)
+    )
+    user_ids: set[str] = set()
+    for r in rows:
+        if r.get("created_by"):
+            user_ids.add(r["created_by"])
+        if r.get("redeemed_by"):
+            user_ids.add(r["redeemed_by"])
+    usernames: dict[str, str] = {}
+    if user_ids:
+        async for u in db.users.find(
+            {"id": {"$in": list(user_ids)}}, {"_id": 0, "id": 1, "username": 1}
+        ):
+            usernames[u["id"]] = u["username"]
+    out = []
+    for r in rows:
+        out.append(
+            {
+                "code": r["code"],
+                "created_by": r.get("created_by"),
+                "created_by_username": usernames.get(r.get("created_by", "")),
+                "redeemed_by": r.get("redeemed_by"),
+                "redeemed_by_username": usernames.get(r.get("redeemed_by", ""))
+                if r.get("redeemed_by")
+                else None,
+                "redeemed_at": r.get("redeemed_at"),
+                "revoked": bool(r.get("revoked", False)),
+                "created_at": r.get("created_at", ""),
+            }
+        )
+    return out
+
+
+@api_router.post("/invites/{code}/revoke")
+async def revoke_invite(code: str, _: dict = Depends(require_admin)):
+    code = code.strip().upper()
+    inv = await db.invite_codes.find_one({"code": code}, {"_id": 0})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    if inv.get("redeemed_by"):
+        raise HTTPException(status_code=400, detail="Invite already used")
+    await db.invite_codes.update_one({"code": code}, {"$set": {"revoked": True}})
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- #
@@ -526,8 +1001,6 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
     if became_online:
         await manager.broadcast({"type": "presence_join", "user": public_user(user)})
 
-    main = await db.channels.find_one({"name": "Main"}, {"_id": 0})
-
     try:
         while True:
             data = await websocket.receive_json()
@@ -536,7 +1009,9 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
                 await websocket.send_json({"type": "pong"})
                 continue
             if mtype == "send":
+                channel_id = data.get("channel_id")
                 text = (data.get("text") or "").strip()
+                imp_id = data.get("impersonate_user_id")
                 if not text or len(text) > 2000:
                     continue
                 # refresh user on each send to honor mute toggles
@@ -544,15 +1019,31 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
                 if not fresh or fresh.get("is_banned"):
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                     return
-                if fresh.get("is_muted"):
-                    await websocket.send_json({"type": "error", "message": "You are muted."})
+                # resolve target channel (default to Main if not specified)
+                channel = None
+                if channel_id:
+                    channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+                if not channel:
+                    channel = await db.channels.find_one({"name": "Main"}, {"_id": 0})
+                if not channel:
                     continue
-                if not main:
-                    continue
-                if main.get("is_readonly") and fresh.get("role") != "admin":
-                    await websocket.send_json({"type": "error", "message": "Channel is read-only."})
-                    continue
-                await _store_and_broadcast_message(main, fresh, text)
+
+                is_admin = fresh.get("role") == "admin"
+                # Phase-3 hook: admin may impersonate
+                author = fresh
+                if imp_id and is_admin:
+                    target = await db.users.find_one({"id": imp_id}, {"_id": 0})
+                    if target:
+                        author = target
+
+                if not is_admin:
+                    if fresh.get("is_muted"):
+                        await websocket.send_json({"type": "error", "message": "You are muted."})
+                        continue
+                    if channel.get("is_readonly"):
+                        await websocket.send_json({"type": "error", "message": "This channel is read-only."})
+                        continue
+                await _store_and_broadcast_message(channel, author, text)
     except WebSocketDisconnect:
         pass
     except Exception as exc:  # noqa: BLE001

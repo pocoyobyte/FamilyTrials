@@ -1,22 +1,25 @@
 import React from "react";
-import { Hash, Search, UserCircle2 } from "lucide-react";
+import { Search, UserCircle2 } from "lucide-react";
+import ChannelSwitcher from "@/components/chat/ChannelSwitcher";
 
-export default function Header({ onOpenSidebar, channelName = "Main" }) {
+export default function Header({
+  onOpenSidebar,
+  channels = [],
+  activeChannelId,
+  onSwitchChannel,
+  isAdmin,
+}) {
   return (
     <div
       data-testid="chat-header"
-      className="flex h-14 items-center justify-between border-b border-neutral-800 bg-neutral-900 px-4 sm:px-6"
+      className="flex h-14 items-center justify-between border-b border-neutral-800 bg-neutral-900 px-2 sm:px-4"
     >
-      <div className="flex items-center gap-2">
-        <Hash className="h-5 w-5 text-neutral-400" />
-        <span
-          data-testid="chat-header-channel-name"
-          className="text-lg font-bold tracking-tight text-neutral-50"
-          style={{ fontFamily: "'Manrope', sans-serif" }}
-        >
-          {channelName}
-        </span>
-      </div>
+      <ChannelSwitcher
+        channels={channels}
+        activeId={activeChannelId}
+        onSwitch={onSwitchChannel}
+        isAdmin={isAdmin}
+      />
 
       <div className="flex items-center gap-1">
         <button

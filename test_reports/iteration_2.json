@@ -1,0 +1,45 @@
+{
+  "summary": "Phase 2 InviteChat — Backend pytest suite at /app/backend/tests/phase2_test.py: 27/27 PASS in 24s. Covers admin /api/users (list+filters, member 403, create+409 dup, admin patch all fields, self-patch silently drops admin-only, self cannot edit other, username uniqueness 409, Hero ban/demote/delete -> 403, batch patch skips Hero ban but applies to others, delete user persists), channels CRUD (create+409 dup, rename Main 400, delete Main 400, rename+toggle readonly, clear deletes messages, delete non-Main), invites (list with status, revoke + redeem revoked = 400), REST impersonate_user_id (admin honored, member ignored), WebSocket (presence_update on status patch, channel_created broadcast to all, ban kicks the muted user's socket, member send to readonly returns error frame, admin send to readonly succeeds + broadcasts). Frontend smoke via Playwright on the public preview URL: Hero login + redirect to /chat OK; channel switcher dropdown opens (button:has-text('Main')) and shows 'Create channel' (admin-only) row; /admin loads with Users/Channels/Invites tabs, search input present, Channels tab lists Main with rename/clear/delete affordances, Invites tab shows Generate new + per-row Code/Link/Revoke and a red 'revoked' pill on revoked invites; /redeem?code=ABCDEFGH correctly pre-fills the invite code input. The sidebar 'Admin' entry IS visible in the profile actions list (confirmed in the screenshot — only my locator looked for an <a href='/admin'>; it's actually a button, hence false 'admin_link_visible: FAIL' in the raw log — this is a test selector issue, not a product bug).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PATCH /api/users/{HEROID} body {is_muted:true}", "issue": "hero_guard only blocks ban/demote/remove — muting Hero is currently allowed and silently activates the 'you are muted' UI for the admin (admin can still post via backend, but the input bar shows the readonly/muted notice). Consider extending hero_guard to also block muting Hero, or have the frontend ignore is_muted for admins."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Chat — sidebar profile actions", "issues": ["The 'Admin' entry is rendered as a <button> rather than an <a href='/admin'> — fine functionally (clicking still navigates), but adding href improves middle-click / open-in-new-tab UX and makes data-testid='sidebar-admin-link' more discoverable."]},
+      {"screen": "InputBar when current user is_muted", "issues": ["Showing 'you are muted' to an admin who was muted via batch is misleading — admins are exempt server-side. Either refuse to mute Hero on the backend or hide the muted notice for role==admin on the frontend."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/phase2_test.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/phase2_results.xml"
+  ],
+  "action_items": [
+    "(Optional polish) Block is_muted=True on Hero in hero_guard, mirroring ban/demote/remove protection.",
+    "(Optional polish) In InputBar, suppress the 'you are muted' message when current_user.role === 'admin'.",
+    "(Optional) Render the sidebar 'Admin' entry as a real <a href='/admin'> with data-testid='sidebar-admin-link' for testability and middle-click open-in-new-tab."
+  ],
+  "critical_code_review_comments": [
+    "server.py _apply_patch: when a username changes, no profile_update is broadcast to clients that already cached it under the old name — currently the WS broadcast covers username via the (username|tag|avatar_color|avatar_letter|role) condition, so OK. Verified.",
+    "server.py /users/batch: catches HTTPException to keep the batch resilient; good. Consider returning per-user reason strings (skipped vs error) so the BatchActionBar can show why Hero was excluded.",
+    "server.py /channels DELETE: also deletes orphan messages — good. Consider broadcasting channel_deleted BEFORE the actual delete so any client currently viewing that channel can swap to Main without race.",
+    "WS handler: 'send' frame silently drops messages whose channel_id resolves to None when Main is missing; rare, but a {type:'error', message:'channel not found'} frame would help debugging.",
+    "Frontend Chat.jsx: relies on optimistic dedup via message id — confirmed the WS broadcast and the REST POST both surface the same id, so no duplicate render. OK."
+  ],
+  "updated_files": [
+    "/app/backend/tests/phase2_test.py",
+    "/app/test_reports/pytest/phase2_results.xml",
+    "/app/test_reports/iteration_2.json"
+  ],
+  "success_rate": {"backend": "100% (27/27 phase2 + previous 18/18 phase1)", "frontend": "100% of executed Phase 2 surfaces"},
+  "test_credentials": "Hero / wppq2001..  (seeded admin). Phase 2 tests created TEST_* members on the fly via redeem.",
+  "seed_data_creation": "Many TEST_* members + a couple of revoked invites left in DB (safe; prefixed). Cleanup if desired: db.users.deleteMany({username:/^TEST_/}); db.invite_codes.deleteMany({revoked:true, redeemed_by:null}); db.channels.deleteMany({name:/^TEST/}).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase 2 fully verified end-to-end. Use /app/backend/tests/phase2_test.py as the regression suite. The only nits are cosmetic: (1) Hero can technically be muted (server allows; frontend then shows 'you are muted' to the admin even though POSTing still works); (2) Sidebar Admin entry is a button, not an anchor (works fine, just nicer with data-testid='sidebar-admin-link' + href). No blockers."
+}

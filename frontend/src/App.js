@@ -1,11 +1,13 @@
 import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Landing from "@/pages/Landing";
 import Login from "@/pages/Login";
 import Redeem from "@/pages/Redeem";
 import Chat from "@/pages/Chat";
+import Admin from "@/pages/Admin";
 import "@/App.css";
 
 function HomeGate() {
@@ -37,8 +39,26 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <Admin />
+              </ProtectedRoute>
+            }
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <Toaster
+          richColors
+          theme="dark"
+          position="bottom-right"
+          toastOptions={{
+            classNames: {
+              toast: "bg-neutral-900 text-neutral-50 border border-neutral-800",
+            },
+          }}
+        />
       </BrowserRouter>
     </AuthProvider>
   );

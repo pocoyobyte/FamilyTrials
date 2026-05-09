@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, KeyRound, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,7 +12,10 @@ const LOGIN_BG =
 export default function Redeem() {
   const { redeem } = useAuth();
   const navigate = useNavigate();
-  const [code, setCode] = useState("");
+  const [params] = useSearchParams();
+
+  const initialCode = (params.get("code") || "").trim().toUpperCase();
+  const [code, setCode] = useState(initialCode);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -67,7 +70,9 @@ export default function Redeem() {
             Join the conversation.
           </h1>
           <p className="mt-2 text-sm text-neutral-400">
-            Got an invite code? Pick a username + password to create your account.
+            {initialCode
+              ? "We pre-filled your invite — pick a username and password."
+              : "Got an invite code? Pick a username + password to create your account."}
           </p>
 
           <form onSubmit={submit} className="mt-8 flex flex-col gap-4">

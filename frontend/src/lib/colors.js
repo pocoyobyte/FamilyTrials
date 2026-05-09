@@ -1,6 +1,21 @@
-// Avatar palette — must mirror backend AVATAR_COLORS.
-// We map the symbolic name to a tailwind class so designs stay synced.
-export const AVATAR_BG = {
+// Avatar palette — must mirror backend AVATAR_COLORS list.
+// Color name → tailwind class for bg + a swatch hex preview for the picker UI.
+export const AVATAR_PALETTE = [
+  { name: "indigo", hex: "#6366f1" },
+  { name: "rose", hex: "#f43f5e" },
+  { name: "emerald", hex: "#10b981" },
+  { name: "amber", hex: "#f59e0b" },
+  { name: "sky", hex: "#0ea5e9" },
+  { name: "violet", hex: "#8b5cf6" },
+  { name: "pink", hex: "#ec4899" },
+  { name: "orange", hex: "#f97316" },
+  { name: "lime", hex: "#84cc16" },
+  { name: "cyan", hex: "#06b6d4" },
+  { name: "fuchsia", hex: "#d946ef" },
+  { name: "teal", hex: "#14b8a6" },
+];
+
+const BG_BY_NAME = {
   indigo: "bg-indigo-500",
   rose: "bg-rose-500",
   emerald: "bg-emerald-500",
@@ -16,5 +31,8 @@ export const AVATAR_BG = {
 };
 
 export function avatarBgClass(color) {
-  return AVATAR_BG[color] || "bg-indigo-500";
+  return BG_BY_NAME[color] || "bg-indigo-500";
 }
+
+// Backwards-compat for older imports
+export const AVATAR_BG = BG_BY_NAME;
