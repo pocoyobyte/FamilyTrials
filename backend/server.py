@@ -45,9 +45,14 @@ from fastapi import (
 )
 from fastapi.responses import Response as FastAPIResponse
 from motor.motor_asyncio import AsyncIOMotorClient
-from PIL import Image, ImageSequence
+from PIL import Image, ImageFile, ImageSequence
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.cors import CORSMiddleware
+
+# Hard guard against decompression-bomb PNG/JPEG. We resize on the server so we
+# never need to decode anything larger than this even before resizing.
+Image.MAX_IMAGE_PIXELS = 64_000_000  # ~64 megapixels
+ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 # --------------------------------------------------------------------------- #
 # Setup
@@ -787,7 +792,11 @@ def _validate_patch_for_actor(target: dict, patch: dict, actor: dict) -> dict:
         if not url:
             out["avatar_url"] = None
         else:
-            if len(url) > 4096:
+            # Allow generous size for data:image base64 URLs (typical 256x256
+            # PNG is ~80-150 KB encoded). Plain http(s) URLs cap at 4 KB.
+            is_data = url.lower().startswith("data:image/")
+            limit = 200_000 if is_data else 4096
+            if len(url) > limit:
                 raise HTTPException(status_code=400, detail="avatar_url too long")
             if not EXTERNAL_AVATAR_URL_RE.match(url):
                 raise HTTPException(
