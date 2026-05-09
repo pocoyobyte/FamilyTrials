@@ -20,6 +20,83 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 1 — auth + seeded admin + Main channel + WS chat (2026-05-09)
 ### Phase 2 — admin panel + channel CRUD + invite mgmt + member self-edit (2026-05-09)
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
+## Phase 3 — Admin god-mode (2026-05-09) — verified
+
+### Feature 1: Type-as-user (admin)
+- **Backend**: `MessageIn.impersonate_user_id` body field on
+  `POST /api/channels/{id}/messages` (query param kept for back-compat). WS
+  `send` frame accepts `impersonate_user_id`. Both paths: 403 when caller is
+  non-admin, 400 when target is missing/banned. Persisted message records
+  `impersonated_by_user_id = caller.id` (audit-only — never broadcast to
+  clients).
+- **Backend**: `GET /api/admin/typeable?q&limit=200` (admin-only) returns
+  real users + persistent ghosts (banned excluded) with `is_ghost` flag.
+- **Frontend**: `IdentityPicker.jsx` — pill inline with composer, opens a
+  searchable popover. Pinned "Reset to me" item, ArrowUp/Down + Enter +
+  Esc keyboard nav. Client-side prefix filter (no per-keystroke fetches).
+  Ordering: most-recently-typed-as → recent posters in current channel →
+  alphabetical. Visual cue while impersonating: amber ring around composer
+  + "typing as @username  RESET" hint above it. Selection is session-local
+  (resets to me on refresh).
+
+### Feature 2: Fake online / total counts
+- **Backend**: `app_settings` singleton doc (`id="global"`) with
+  `online_count_override` and `total_members_count_override` (both nullable).
+  - `GET /api/settings/public` (any auth) → `compute_presence_snapshot()`
+    returns `{online_count, online_count_real, total_members_count,
+    total_members_count_real, ..._override, visible_ghosts,
+    ephemeral_fillers}`.
+  - `PATCH /api/settings` (admin) supports `online_count_override`,
+    `total_members_count_override`, `clear_online`, `clear_total`. Validates
+    range 0..100000. Broadcasts `settings_update` over WS so all clients
+    re-render in <2s.
+- **Frontend**: new `Stats` admin tab with live "Real / Visible (FAKED)"
+  preview, two number inputs, save/reset per row.
+
+### Feature 3: Ghost users
+- **Backend**: `users.is_ghost = true` flag (no separate collection — keeps
+  the existing user-shape APIs working). Constraints: `password_hash=null`,
+  `role="member"`, login + WS resolver reject ghosts. Excluded from
+  `/api/users` list by default (`include_ghosts=true` to include).
+- **Backend endpoints (admin-only)**: `GET/POST/PATCH/DELETE /api/ghosts`
+  + `POST /api/ghosts/bulk` (`count` for random or `usernames` list, max
+  200, broadcasts `ghost_created` per insert).
+- **Backend ephemeral fillers**: `_ephemeral_ghost(idx)` deterministic from
+  a global seed (`hashlib.sha256("invitechat-ephemeral-ghost-v1|<idx>")`)
+  — same roster for every client, persistent across refresh, NOT stored in
+  DB. Plausible names from adjective+noun+3-digit suffix wordlists. Mixed
+  online/idle/dnd statuses.
+- **Backend visible-online math**: real online (excluding `invisible`) +
+  persistent ghosts with `ghost_visible_online=true`, padded with ephemeral
+  fillers up to override count. Override < real_online clamps the list.
+- **Frontend**: new `Ghosts` admin tab — inline create form (with random
+  username dice icon, status select, visible-online checkbox, optional bio),
+  bulk-create section (random N or paste list), table of all ghosts with
+  inline edit + visibility toggle + delete.
+- **Frontend sidebar**: visible roster = real online → visible ghosts →
+  ephemeral fillers, capped to `online_count`. Admin viewers see a small
+  fuchsia ghost icon on each ghost row (`data-testid="online-row-ghost-mark"`);
+  non-admin viewers don't, so ghosts are indistinguishable.
+- **Frontend chat**: `IdentityPicker` consumes `/api/admin/typeable` so admins
+  can post as any persistent ghost. Ephemeral fillers are not in the typeable
+  list (they don't exist as DB rows).
+
+### Files added
+- `/app/frontend/src/components/chat/IdentityPicker.jsx`
+- `/app/frontend/src/components/admin/StatsTab.jsx`
+- `/app/frontend/src/components/admin/GhostsTab.jsx`
+
+### Files changed (Phase 3)
+- `/app/backend/server.py` (helpers, models, ~10 endpoints, login + WS guards,
+  message author audit field, `/users` ghost filter, hello+broadcast snapshot)
+- `/app/frontend/src/pages/Admin.jsx` (Ghosts + Stats tabs)
+- `/app/frontend/src/pages/Chat.jsx` (snapshot state, displayed roster,
+  typeable + impersonateAs, sendMessage `impersonate_user_id`)
+- `/app/frontend/src/components/chat/InputBar.jsx` (IdentityPicker integration,
+  amber ring while impersonating)
+- `/app/frontend/src/components/chat/SidebarContent.jsx` (header reads
+  `onlineCount` from snapshot, ghost icon for admin viewers)
+
 ### Phase 2.5 polish round 4 (2026-05-09) — verified
 - **BUG-5 bio overflow (P0)** — `UserPopover` bio div now has
   `max-h-32 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] [word-break:break-word]`

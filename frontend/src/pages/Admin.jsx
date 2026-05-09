@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Hash, Mail, Users } from "lucide-react";
+import { ArrowLeft, BarChart3, Ghost, Hash, Mail, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import UsersTab from "@/components/admin/UsersTab";
 import ChannelsTab from "@/components/admin/ChannelsTab";
 import InvitesTab from "@/components/admin/InvitesTab";
+import GhostsTab from "@/components/admin/GhostsTab";
+import StatsTab from "@/components/admin/StatsTab";
 import { toast } from "sonner";
 
 const TABS = [
   { id: "users", label: "Users", icon: Users },
   { id: "channels", label: "Channels", icon: Hash },
   { id: "invites", label: "Invites", icon: Mail },
+  { id: "ghosts", label: "Ghosts", icon: Ghost },
+  { id: "stats", label: "Stats", icon: BarChart3 },
 ];
 
 export default function Admin() {
@@ -105,6 +109,8 @@ export default function Admin() {
         {tab === "users" && <UsersTab />}
         {tab === "channels" && <ChannelsTab />}
         {tab === "invites" && <InvitesTab />}
+        {tab === "ghosts" && <GhostsTab />}
+        {tab === "stats" && <StatsTab />}
       </main>
     </div>
   );

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Lock, Plus, Smile, SendHorizontal } from "lucide-react";
 import MentionAutocomplete from "@/components/chat/MentionAutocomplete";
+import IdentityPicker from "@/components/chat/IdentityPicker";
 
 const MAX_TEXTAREA_LINES = 6;
 
@@ -40,6 +41,14 @@ export default function InputBar({
   // eslint-disable-next-line no-unused-vars
   channelId = null,
   mentionables = [],
+  // ----- Phase 3: type-as-user (admin only) -----
+  showIdentityPicker = false,
+  selfUser = null,
+  impersonateAs = null,
+  onChangeImpersonate = null,
+  typeable = [],
+  recentTypeAsIds = [],
+  channelRecentAuthorIds = [],
 }) {
   const [text, setText] = useState("");
   const [mention, setMention] = useState(null);
@@ -163,8 +172,27 @@ export default function InputBar({
     );
   }
 
+  const impersonating = !!(impersonateAs && impersonateAs.id !== selfUser?.id);
+
   return (
     <div className="relative mx-3 mb-4 sm:mx-6 sm:mb-6">
+      {impersonating && (
+        <div
+          data-testid="chat-input-typing-as"
+          className="mb-1.5 flex items-center gap-2 px-1 text-[11px] text-amber-300"
+        >
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+          typing as <span className="font-semibold">@{impersonateAs.username}</span>
+          <button
+            type="button"
+            data-testid="chat-input-reset-identity"
+            onClick={() => onChangeImpersonate?.(null)}
+            className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-200/80 hover:bg-amber-500/10 hover:text-amber-100"
+          >
+            reset
+          </button>
+        </div>
+      )}
       <MentionAutocomplete
         open={!!mention && suggestions.length > 0}
         users={suggestions}
@@ -178,8 +206,24 @@ export default function InputBar({
           submit();
         }}
         data-testid="chat-input-form"
-        className="flex items-end gap-2 rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2"
+        className={`flex items-end gap-2 rounded-xl border bg-neutral-900 px-3 py-2 transition-colors ${
+          impersonating
+            ? "border-amber-500/40 ring-1 ring-amber-500/30"
+            : "border-neutral-800"
+        }`}
       >
+        {showIdentityPicker && selfUser && (
+          <div className="mb-1 flex items-center">
+            <IdentityPicker
+              selfUser={selfUser}
+              impersonateAs={impersonateAs}
+              onChange={onChangeImpersonate}
+              typeable={typeable}
+              recentIds={recentTypeAsIds}
+              channelRecentIds={channelRecentAuthorIds}
+            />
+          </div>
+        )}
         <button
           type="button"
           data-testid="chat-input-plus-btn"
@@ -198,7 +242,13 @@ export default function InputBar({
           onClick={updateMentionFromCaret}
           onSelect={updateMentionFromCaret}
           onBlur={() => setTimeout(() => setMention(null), 150)}
-          placeholder={disabled ? "you can't send right now" : "Type a message..."}
+          placeholder={
+            disabled
+              ? "you can't send right now"
+              : impersonating
+                ? `Type a message as @${impersonateAs.username}…`
+                : "Type a message..."
+          }
           disabled={disabled}
           maxLength={2000}
           className="flex-1 resize-none bg-transparent py-1 text-[15px] leading-[22px] text-neutral-100 placeholder:text-neutral-500 focus:outline-none disabled:cursor-not-allowed"

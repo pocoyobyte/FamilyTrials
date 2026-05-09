@@ -43,6 +43,16 @@ export default function Chat() {
   // userMap accrues full user objects from any source (online list, message
   // author snapshots, mention payloads, /me) so mention pills always resolve.
   const [userMap, setUserMap] = useState({});
+  // ----- Phase 3: god-mode state -----
+  // Server-computed presence snapshot — drives the sidebar header count, the
+  // visible-ghost roster, and the ephemeral filler list.
+  const [presenceSnapshot, setPresenceSnapshot] = useState(null);
+  // Admin-only typeable users for the IdentityPicker (real + persistent ghosts).
+  const [typeable, setTypeable] = useState([]);
+  // Session-local "type-as-user" selection. Null = self.
+  const [impersonateAs, setImpersonateAs] = useState(null);
+  // Most-recently-typed-as ids (admin-local recency, this session only).
+  const [recentTypeAsIds, setRecentTypeAsIds] = useState([]);
 
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
@@ -240,6 +250,18 @@ export default function Chat() {
       switch (data.type) {
         case "hello":
           setOnlineUsers(data.online || []);
+          if (data.snapshot) setPresenceSnapshot(data.snapshot);
+          break;
+        case "settings_update":
+          if (data.snapshot) setPresenceSnapshot(data.snapshot);
+          break;
+        case "ghost_created":
+        case "ghost_updated":
+        case "ghost_deleted":
+          // The next settings_update broadcast (server fires one alongside)
+          // will refresh the visible list. Also nudge the typeable cache
+          // since admins can mention/type-as ghosts.
+          scheduleMentionablesRefresh();
           break;
         case "presence_join":
           setOnlineUsers((prev) =>
@@ -392,13 +414,25 @@ export default function Chat() {
       if (!ch) return;
       // Always assume "user posted" → scroll to bottom on next render
       wasNearBottomRef.current = true;
+      const impId = impersonateAs?.id || null;
+      // Track recently-typed-as for the IdentityPicker ordering
+      if (impId) {
+        setRecentTypeAsIds((prev) => {
+          const next = [impId, ...prev.filter((x) => x !== impId)];
+          return next.slice(0, 20);
+        });
+      }
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "send", channel_id: ch.id, text }));
+        const frame = { type: "send", channel_id: ch.id, text };
+        if (impId) frame.impersonate_user_id = impId;
+        ws.send(JSON.stringify(frame));
         return;
       }
       try {
-        const { data } = await api.post(`/channels/${ch.id}/messages`, { text });
+        const body = { text };
+        if (impId) body.impersonate_user_id = impId;
+        const { data } = await api.post(`/channels/${ch.id}/messages`, body);
         setMessagesByChannel((prev) => {
           const list = prev[ch.id] || [];
           if (list.some((x) => x.id === data.id)) return prev;
@@ -409,7 +443,7 @@ export default function Chat() {
         toast.error(err?.response?.data?.detail || "Could not send");
       }
     },
-    [channels, activeChannelId, ingestMessageAuthors],
+    [channels, activeChannelId, impersonateAs, ingestMessageAuthors],
   );
 
   const handleLogout = useCallback(async () => {
@@ -487,6 +521,74 @@ export default function Chat() {
     });
   }, [onlineUsers, user]);
 
+  // ----- Phase 3: build the visible roster -----
+  // The sidebar renders: real online (admin first / self first) → persistent
+  // visible ghosts → ephemeral fillers, capped by the override count if set.
+  const displayedOnlineList = useMemo(() => {
+    const realIds = new Set(sortedOnline.map((u) => u.id));
+    const realRows = sortedOnline.map((u) => ({ ...u }));
+    const visibleGhosts = (presenceSnapshot?.visible_ghosts || []).filter(
+      (g) => !realIds.has(g.id),
+    );
+    const fillers = presenceSnapshot?.ephemeral_fillers || [];
+    const all = [...realRows, ...visibleGhosts, ...fillers];
+    const cap = presenceSnapshot?.online_count;
+    if (typeof cap === "number" && cap >= 0 && all.length > cap) {
+      return all.slice(0, cap);
+    }
+    return all;
+  }, [sortedOnline, presenceSnapshot]);
+
+  const onlineCountDisplay =
+    presenceSnapshot?.online_count ?? displayedOnlineList.length;
+
+  // ----- Phase 3: typeable users for the IdentityPicker (admin only) -----
+  const isAdmin = user?.role === "admin";
+  const refreshTypeable = useCallback(async () => {
+    if (user?.role !== "admin") return;
+    try {
+      const { data } = await api.get("/admin/typeable?limit=200");
+      setTypeable(data || []);
+    } catch {
+      // ignore — fall back to whatever we have cached
+    }
+  }, [user]);
+  useEffect(() => {
+    if (isAdmin) refreshTypeable();
+  }, [isAdmin, refreshTypeable]);
+  // Refresh typeable on any settings/ghost/user churn (debounced inline)
+  const typeableRefreshRef = useRef(null);
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (typeableRefreshRef.current) return;
+    typeableRefreshRef.current = setTimeout(() => {
+      typeableRefreshRef.current = null;
+      refreshTypeable();
+    }, 600);
+    return () => {
+      if (typeableRefreshRef.current) {
+        clearTimeout(typeableRefreshRef.current);
+        typeableRefreshRef.current = null;
+      }
+    };
+  }, [presenceSnapshot, mentionables, isAdmin, refreshTypeable]);
+
+  // Recent posters in the active channel — used to bias the IdentityPicker
+  // ordering. Cheap to compute from local messages.
+  const channelRecentAuthorIds = useMemo(() => {
+    const list = messagesByChannel[activeChannelId] || [];
+    const out = [];
+    const seen = new Set();
+    for (let i = list.length - 1; i >= 0 && out.length < 30; i -= 1) {
+      const id = list[i]?.user_id;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }, [messagesByChannel, activeChannelId]);
+
   const lookupUser = useCallback((id) => userMap[id] || null, [userMap]);
 
   // Resolve @username (case-insensitive) against everyone we've ever seen.
@@ -505,7 +607,6 @@ export default function Chat() {
   );
 
   const activeChannel = channels.find((c) => c.id === activeChannelId);
-  const isAdmin = user?.role === "admin";
   const isMuted = !!user?.is_muted && !isAdmin;
   const isReadonly = !!activeChannel?.is_readonly && !isAdmin;
 
@@ -534,7 +635,8 @@ export default function Chat() {
       )
     ) : (
       <SidebarContent
-        onlineUsers={sortedOnline}
+        onlineUsers={displayedOnlineList}
+        onlineCount={onlineCountDisplay}
         currentUser={user}
         onLogout={handleLogout}
         onOpenAdmin={() => navigate("/admin")}
@@ -613,6 +715,13 @@ export default function Chat() {
             readonlyMessage={readonlyMessage}
             channelId={activeChannelId}
             mentionables={mentionables}
+            showIdentityPicker={isAdmin}
+            selfUser={user}
+            impersonateAs={impersonateAs}
+            onChangeImpersonate={setImpersonateAs}
+            typeable={typeable}
+            recentTypeAsIds={recentTypeAsIds}
+            channelRecentAuthorIds={channelRecentAuthorIds}
           />
         </div>
       </div>

@@ -234,6 +234,9 @@ class RedeemIn(BaseModel):
 
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    # Phase-3: admin-only — post as another user. Ignored for non-admins
+    # (server returns 403 if a non-admin sends a non-null value).
+    impersonate_user_id: Optional[str] = None
 
 
 class UserOut(BaseModel):
@@ -347,6 +350,46 @@ class ChannelPatch(BaseModel):
     is_readonly: Optional[bool] = None
 
 
+# --------- Phase 3 — settings, ghosts, type-as-user ----------------------- #
+
+
+class SettingsPatch(BaseModel):
+    online_count_override: Optional[int] = None
+    total_members_count_override: Optional[int] = None
+    # Explicit clear flags so clients can null an override without sending null
+    # (which would normally be ignored by exclude_unset).
+    clear_online: Optional[bool] = None
+    clear_total: Optional[bool] = None
+
+
+class GhostCreate(BaseModel):
+    username: str
+    tag: Optional[str] = None
+    avatar_color: Optional[str] = None
+    avatar_letter: Optional[str] = None
+    avatar_url: Optional[str] = None
+    bio: Optional[str] = None
+    status: str = "online"
+    ghost_visible_online: bool = True
+
+
+class GhostPatch(BaseModel):
+    username: Optional[str] = None
+    tag: Optional[str] = None
+    avatar_color: Optional[str] = None
+    avatar_letter: Optional[str] = None
+    avatar_url: Optional[str] = None
+    bio: Optional[str] = None
+    status: Optional[str] = None
+    ghost_visible_online: Optional[bool] = None
+
+
+class GhostBulkCreate(BaseModel):
+    count: Optional[int] = None
+    usernames: Optional[list[str]] = None
+    visible_online: bool = True
+
+
 # --------------------------------------------------------------------------- #
 # Auth dependencies
 # --------------------------------------------------------------------------- #
@@ -389,6 +432,150 @@ def hero_guard(user_doc: dict, action: str) -> None:
 # --------------------------------------------------------------------------- #
 # WebSocket connection manager
 # --------------------------------------------------------------------------- #
+
+
+# ---------- Phase 3: ghosts, settings, ephemeral fillers ----------- #
+
+GHOST_USERNAME_ADJECTIVES = [
+    "silent", "crimson", "amber", "azure", "verdant", "frosty", "bold",
+    "swift", "lonely", "drifting", "cobalt", "humble", "willful",
+    "midnight", "silver", "gentle", "wild", "noble", "twilight", "feral",
+    "scarlet", "pale", "stormy", "rusted", "muted", "wandering", "quiet",
+    "restless", "shy", "weary",
+]
+GHOST_USERNAME_NOUNS = [
+    "owl", "lake", "wolf", "fern", "sparrow", "river", "cinder", "moth",
+    "ember", "stone", "pine", "harbor", "fox", "hawk", "willow", "marble",
+    "horizon", "dusk", "vale", "iris", "raven", "shore", "thorn", "frost",
+    "drum", "bramble", "echo", "isle", "plume", "vine",
+]
+EPHEMERAL_GHOST_SEED = "invitechat-ephemeral-ghost-v1"
+SETTINGS_DOC_ID = "global"
+
+
+def _settings_defaults() -> dict:
+    return {
+        "id": SETTINGS_DOC_ID,
+        "online_count_override": None,
+        "total_members_count_override": None,
+    }
+
+
+async def get_settings() -> dict:
+    doc = await db.app_settings.find_one({"id": SETTINGS_DOC_ID}, {"_id": 0})
+    if not doc:
+        doc = _settings_defaults()
+        await db.app_settings.insert_one(doc.copy())
+    return doc
+
+
+def _stable_seed(*parts: str) -> int:
+    h = hashlib.sha256("|".join(parts).encode("utf-8")).digest()
+    return int.from_bytes(h[:8], "big", signed=False)
+
+
+def public_ghost(g: dict) -> dict:
+    """Public shape of a persistent ghost — same keys as a real online user
+    plus the `is_ghost` flag (used by admin UI to decorate; non-admin clients
+    treat ghosts identically to real users)."""
+    return {
+        "id": g["id"],
+        "username": g["username"],
+        "tag": g["tag"],
+        "role": "member",
+        "avatar_color": g["avatar_color"],
+        "avatar_letter": g["avatar_letter"],
+        "avatar_url": g.get("avatar_url"),
+        "bio": g.get("bio"),
+        "status": g.get("status", "online"),
+        "is_muted": False,
+        "is_ghost": True,
+        "ghost_visible_online": bool(g.get("ghost_visible_online", True)),
+    }
+
+
+def _ephemeral_ghost(idx: int) -> dict:
+    """Deterministic, non-persisted filler ghost. Same global seed for every
+    client so everyone agrees on the visible roster."""
+    seed = _stable_seed(EPHEMERAL_GHOST_SEED, str(idx))
+    rng = random.Random(seed)
+    adj = rng.choice(GHOST_USERNAME_ADJECTIVES)
+    noun = rng.choice(GHOST_USERNAME_NOUNS)
+    suffix = rng.randrange(0, 1000)
+    username = f"{adj}_{noun}_{suffix:03d}"
+    color = AVATAR_COLORS[rng.randrange(len(AVATAR_COLORS))]
+    return {
+        "id": f"eph-{idx:04d}",
+        "username": username,
+        "tag": f"{rng.randrange(1, 9999):04d}",
+        "role": "member",
+        "avatar_color": color,
+        "avatar_letter": username[:1].upper(),
+        "avatar_url": None,
+        "bio": None,
+        "status": rng.choice(["online", "online", "online", "idle", "dnd"]),
+        "is_muted": False,
+        "is_ghost": True,
+        "is_ephemeral": True,
+    }
+
+
+async def list_visible_ghosts() -> list[dict]:
+    cursor = db.users.find(
+        {"is_ghost": True, "ghost_visible_online": True},
+        {"_id": 0, "password_hash": 0},
+    ).sort("created_at", 1)
+    return await cursor.to_list(2000)
+
+
+async def compute_presence_snapshot() -> dict:
+    """The single source of truth for the visible-online roster. Used by the
+    WS hello, /api/settings/public, and rebroadcast on any change."""
+    settings = await get_settings()
+    real_online = manager.online_users()
+    visible_ghosts_raw = await list_visible_ghosts()
+    visible_ghosts = [public_ghost(g) for g in visible_ghosts_raw]
+
+    real_users_total = await db.users.count_documents(
+        {"is_ghost": {"$ne": True}, "is_banned": {"$ne": True}}
+    )
+    persistent_ghost_total = await db.users.count_documents({"is_ghost": True})
+
+    online_real_count = sum(
+        1 for u in real_online if u.get("status") != "invisible"
+    )
+    online_visible_real = online_real_count + len(visible_ghosts)
+
+    online_override = settings.get("online_count_override")
+    total_override = settings.get("total_members_count_override")
+    online_count = (
+        online_override if online_override is not None else online_visible_real
+    )
+    total_members_count = (
+        total_override
+        if total_override is not None
+        else (real_users_total + persistent_ghost_total)
+    )
+
+    filler_n = max(0, online_count - online_visible_real)
+    fillers = [_ephemeral_ghost(i) for i in range(filler_n)]
+
+    return {
+        "online_count": online_count,
+        "online_count_real": online_visible_real,
+        "real_online_count": online_real_count,
+        "total_members_count": total_members_count,
+        "total_members_count_real": real_users_total + persistent_ghost_total,
+        "online_count_override": online_override,
+        "total_members_count_override": total_override,
+        "visible_ghosts": visible_ghosts,
+        "ephemeral_fillers": fillers,
+    }
+
+
+async def broadcast_presence_snapshot() -> None:
+    snap = await compute_presence_snapshot()
+    await manager.broadcast({"type": "settings_update", "snapshot": snap})
 
 
 class ConnectionManager:
@@ -474,7 +661,11 @@ async def root():
 @api_router.post("/auth/login", response_model=UserOut)
 async def login(payload: LoginIn, response: Response):
     user = await db.users.find_one({"username": payload.username}, {"_id": 0})
-    if not user or not verify_password(payload.password, user["password_hash"]):
+    # Ghosts have no password and no auth path. Treat as "user not found" so
+    # the existence of a ghost can't be probed via the login endpoint.
+    if not user or user.get("is_ghost") or not user.get("password_hash"):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    if not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid username or password")
     if user.get("is_banned"):
         raise HTTPException(status_code=403, detail="Your account has been banned.")
@@ -586,7 +777,12 @@ async def channel_messages(channel_id: str, _: dict = Depends(get_current_user))
     return [MessageOut(**r) for r in rows]
 
 
-async def _store_and_broadcast_message(channel: dict, user: dict, text: str) -> dict:
+async def _store_and_broadcast_message(
+    channel: dict,
+    user: dict,
+    text: str,
+    impersonated_by: Optional[dict] = None,
+) -> dict:
     msg_id = str(uuid.uuid4())
     # parse @mentions and resolve to existing users (case-insensitive)
     mention_names = set(MENTION_RE.findall(text))
@@ -613,7 +809,11 @@ async def _store_and_broadcast_message(channel: dict, user: dict, text: str) -> 
         "created_at": now_utc().isoformat(),
         "mentioned_user_ids": mentioned_user_ids,
     }
-    await db.messages.insert_one(msg.copy())
+    # Audit trail — only stored on the document; never broadcast to clients.
+    persisted = msg.copy()
+    if impersonated_by:
+        persisted["impersonated_by_user_id"] = impersonated_by["id"]
+    await db.messages.insert_one(persisted)
     await manager.broadcast({"type": "message", "message": msg})
 
     for uid in mentioned_user_ids:
@@ -648,13 +848,26 @@ async def post_message(
     if not channel:
         raise HTTPException(status_code=404, detail="Channel not found")
 
+    # Body field takes precedence (the documented Phase-3 surface). The query
+    # param remains for back-compat.
+    impersonate_id = payload.impersonate_user_id or impersonate_user_id
     is_admin = current_user.get("role") == "admin"
-    # Phase-3 hook: admin may send as another user. Ignored for non-admins.
     author = current_user
-    if impersonate_user_id and is_admin:
-        target = await db.users.find_one({"id": impersonate_user_id}, {"_id": 0})
-        if target:
-            author = target
+    impersonated_by: Optional[dict] = None
+    if impersonate_id:
+        if not is_admin:
+            raise HTTPException(
+                status_code=403, detail="Only admins can post as another user."
+            )
+        target = await db.users.find_one({"id": impersonate_id}, {"_id": 0})
+        if not target:
+            raise HTTPException(status_code=400, detail="Target user not found.")
+        if target.get("is_banned"):
+            raise HTTPException(
+                status_code=400, detail="Target user is banned."
+            )
+        author = target
+        impersonated_by = current_user
 
     if not is_admin:
         if current_user.get("is_muted"):
@@ -665,7 +878,9 @@ async def post_message(
     text = payload.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
-    msg = await _store_and_broadcast_message(channel, author, text)
+    msg = await _store_and_broadcast_message(
+        channel, author, text, impersonated_by=impersonated_by
+    )
     return MessageOut(**msg)
 
 
@@ -698,9 +913,13 @@ async def list_users(
     banned: Optional[bool] = Query(default=None),
     muted: Optional[bool] = Query(default=None),
     online: Optional[bool] = Query(default=None),
+    include_ghosts: bool = Query(default=False),
     _: dict = Depends(require_admin),
 ):
     query: dict = {}
+    if not include_ghosts:
+        # Ghosts have their own admin tab — don't pollute the Users list.
+        query["is_ghost"] = {"$ne": True}
     if banned is not None:
         query["is_banned"] = banned
     if muted is not None:
@@ -1388,7 +1607,7 @@ async def _resolve_ws_user(websocket: WebSocket, token_q: Optional[str]) -> Opti
     if not user_id:
         return None
     user = await db.users.find_one({"id": user_id}, {"_id": 0})
-    if not user or user.get("is_banned"):
+    if not user or user.get("is_banned") or user.get("is_ghost"):
         return None
     return user
 
@@ -1403,15 +1622,19 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
     await websocket.accept()
     became_online = await manager.connect(websocket, user)
 
-    # initial state for this client
+    # initial state for this client — includes the Phase-3 presence snapshot
+    # (visible-online roster: real online + visible ghosts + ephemeral fillers).
+    snapshot = await compute_presence_snapshot()
     await websocket.send_json({
         "type": "hello",
         "user": public_user(user),
         "online": manager.online_users(),
+        "snapshot": snapshot,
     })
 
     if became_online:
         await manager.broadcast({"type": "presence_join", "user": public_user(user)})
+        await broadcast_presence_snapshot()
 
     try:
         while True:
@@ -1441,12 +1664,28 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
                     continue
 
                 is_admin = fresh.get("role") == "admin"
-                # Phase-3 hook: admin may impersonate
+                # Admin-only impersonation. Non-admins attempting it get an error.
                 author = fresh
-                if imp_id and is_admin:
+                impersonated_by: Optional[dict] = None
+                if imp_id:
+                    if not is_admin:
+                        await websocket.send_json(
+                            {"type": "error", "message": "Only admins can post as another user."}
+                        )
+                        continue
                     target = await db.users.find_one({"id": imp_id}, {"_id": 0})
-                    if target:
-                        author = target
+                    if not target:
+                        await websocket.send_json(
+                            {"type": "error", "message": "Target user not found."}
+                        )
+                        continue
+                    if target.get("is_banned"):
+                        await websocket.send_json(
+                            {"type": "error", "message": "Target user is banned."}
+                        )
+                        continue
+                    author = target
+                    impersonated_by = fresh
 
                 if not is_admin:
                     if fresh.get("is_muted"):
@@ -1455,7 +1694,9 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
                     if channel.get("is_readonly"):
                         await websocket.send_json({"type": "error", "message": "This channel is read-only."})
                         continue
-                await _store_and_broadcast_message(channel, author, text)
+                await _store_and_broadcast_message(
+                    channel, author, text, impersonated_by=impersonated_by
+                )
     except WebSocketDisconnect:
         pass
     except Exception as exc:  # noqa: BLE001
@@ -1464,6 +1705,281 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
         gone = await manager.disconnect(websocket, user["id"])
         if gone:
             await manager.broadcast({"type": "presence_leave", "user_id": user["id"]})
+            await broadcast_presence_snapshot()
+
+
+# --------------------------------------------------------------------------- #
+# Phase 3 — settings, ghosts, type-as-user
+# --------------------------------------------------------------------------- #
+
+
+@api_router.get("/settings/public")
+async def settings_public(_: dict = Depends(get_current_user)):
+    return await compute_presence_snapshot()
+
+
+@api_router.patch("/settings")
+async def settings_patch(body: SettingsPatch, _: dict = Depends(require_admin)):
+    update: dict = {}
+    if body.clear_online:
+        update["online_count_override"] = None
+    elif body.online_count_override is not None:
+        if body.online_count_override < 0 or body.online_count_override > 100000:
+            raise HTTPException(
+                status_code=400, detail="online_count_override out of range"
+            )
+        update["online_count_override"] = int(body.online_count_override)
+    if body.clear_total:
+        update["total_members_count_override"] = None
+    elif body.total_members_count_override is not None:
+        if body.total_members_count_override < 0 or body.total_members_count_override > 100000:
+            raise HTTPException(
+                status_code=400, detail="total_members_count_override out of range"
+            )
+        update["total_members_count_override"] = int(body.total_members_count_override)
+    await get_settings()  # ensure singleton exists
+    if update:
+        await db.app_settings.update_one(
+            {"id": SETTINGS_DOC_ID}, {"$set": update}, upsert=True
+        )
+    snap = await compute_presence_snapshot()
+    await manager.broadcast({"type": "settings_update", "snapshot": snap})
+    return snap
+
+
+# ---------- Ghosts ---------- #
+
+
+def _ghost_username_ok(u: str) -> bool:
+    return 2 <= len(u) <= 24 and all(c.isalnum() or c in "._-" for c in u)
+
+
+def _random_ghost_username(taken: set[str]) -> str:
+    rng = random.Random()
+    for _ in range(50):
+        adj = rng.choice(GHOST_USERNAME_ADJECTIVES)
+        noun = rng.choice(GHOST_USERNAME_NOUNS)
+        sfx = rng.randrange(0, 1000)
+        u = f"{adj}_{noun}_{sfx:03d}"
+        if u.lower() not in taken:
+            return u
+    return f"ghost_{secrets.token_hex(3)}"
+
+
+def _build_ghost_doc(item: dict) -> dict:
+    uname = (item.get("username") or "").strip()
+    color = item.get("avatar_color") or avatar_color_for(uname)
+    if color not in AVATAR_COLORS:
+        color = avatar_color_for(uname)
+    letter = ((item.get("avatar_letter") or avatar_letter_for(uname)) or "?")[:1].upper() or "?"
+    status = item.get("status") or "online"
+    if status not in STATUS_CHOICES:
+        status = "online"
+    avatar_url = (item.get("avatar_url") or "").strip() or None
+    if avatar_url and (len(avatar_url) > 4096 or not EXTERNAL_AVATAR_URL_RE.match(avatar_url)):
+        raise HTTPException(status_code=400, detail="bad avatar_url")
+    bio = (item.get("bio") or "").strip() or None
+    if bio and len(bio) > 280:
+        raise HTTPException(status_code=400, detail="bio too long")
+    return {
+        "id": str(uuid.uuid4()),
+        "username": uname,
+        "password_hash": None,
+        "role": "member",
+        "tag": ((item.get("tag") or generate_tag()) or "")[:8],
+        "avatar_color": color,
+        "avatar_letter": letter,
+        "avatar_url": avatar_url,
+        "bio": bio,
+        "status": status,
+        "is_banned": False,
+        "is_muted": False,
+        "is_ghost": True,
+        "ghost_visible_online": bool(item.get("ghost_visible_online", True)),
+        "created_at": now_utc().isoformat(),
+    }
+
+
+def _ghost_out(g: dict) -> dict:
+    out = {**g}
+    out.pop("_id", None)
+    out.pop("password_hash", None)
+    out["is_ghost"] = True
+    out["ghost_visible_online"] = bool(g.get("ghost_visible_online", True))
+    return out
+
+
+@api_router.get("/ghosts")
+async def list_ghosts(_: dict = Depends(require_admin)):
+    rows = (
+        await db.users.find({"is_ghost": True}, {"_id": 0, "password_hash": 0})
+        .sort("created_at", -1)
+        .to_list(2000)
+    )
+    return [_ghost_out(r) for r in rows]
+
+
+@api_router.post("/ghosts")
+async def create_ghost(body: GhostCreate, _: dict = Depends(require_admin)):
+    uname = (body.username or "").strip()
+    if not _ghost_username_ok(uname):
+        raise HTTPException(status_code=400, detail="invalid username")
+    existing = await db.users.find_one({"username": uname}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=409, detail="Username already taken")
+    doc = _build_ghost_doc(body.model_dump())
+    await db.users.insert_one(doc)
+    out = _ghost_out(doc)
+    await manager.broadcast({"type": "ghost_created", "ghost": out})
+    await broadcast_presence_snapshot()
+    return out
+
+
+@api_router.post("/ghosts/bulk")
+async def bulk_create_ghosts(body: GhostBulkCreate, _: dict = Depends(require_admin)):
+    target_n = body.count if body.count is not None else (len(body.usernames or []))
+    if target_n is None or target_n <= 0:
+        raise HTTPException(status_code=400, detail="count or usernames required")
+    if target_n > 200:
+        raise HTTPException(status_code=400, detail="bulk batch limited to 200")
+    taken: set[str] = set()
+    async for u in db.users.find({}, {"_id": 0, "username": 1}):
+        taken.add(u["username"].lower())
+    docs: list[dict] = []
+    errors: list[dict] = []
+    if body.usernames:
+        for uname in body.usernames:
+            uname = (uname or "").strip()
+            if not _ghost_username_ok(uname):
+                errors.append({"username": uname, "reason": "invalid"})
+                continue
+            if uname.lower() in taken:
+                errors.append({"username": uname, "reason": "duplicate"})
+                continue
+            taken.add(uname.lower())
+            docs.append(
+                _build_ghost_doc(
+                    {"username": uname, "ghost_visible_online": body.visible_online}
+                )
+            )
+    else:
+        for _i in range(target_n):
+            uname = _random_ghost_username(taken)
+            taken.add(uname.lower())
+            docs.append(
+                _build_ghost_doc(
+                    {"username": uname, "ghost_visible_online": body.visible_online}
+                )
+            )
+    if docs:
+        await db.users.insert_many([{**d} for d in docs])
+        for d in docs:
+            await manager.broadcast({"type": "ghost_created", "ghost": _ghost_out(d)})
+        await broadcast_presence_snapshot()
+    return {"created": [_ghost_out(d) for d in docs], "errors": errors}
+
+
+@api_router.patch("/ghosts/{ghost_id}")
+async def patch_ghost(
+    ghost_id: str, body: GhostPatch, _: dict = Depends(require_admin)
+):
+    target = await db.users.find_one(
+        {"id": ghost_id, "is_ghost": True}, {"_id": 0}
+    )
+    if not target:
+        raise HTTPException(status_code=404, detail="Ghost not found")
+    raw = body.model_dump(exclude_unset=True)
+    update: dict = {}
+    if raw.get("username") is not None:
+        u = (raw["username"] or "").strip()
+        if not _ghost_username_ok(u):
+            raise HTTPException(status_code=400, detail="invalid username")
+        if u != target["username"]:
+            clash = await db.users.find_one({"username": u}, {"_id": 0})
+            if clash and clash["id"] != target["id"]:
+                raise HTTPException(status_code=409, detail="Username already taken")
+        update["username"] = u
+    if raw.get("tag") is not None:
+        update["tag"] = (raw["tag"] or "").strip()[:8] or generate_tag()
+    if raw.get("avatar_color"):
+        if raw["avatar_color"] in AVATAR_COLORS:
+            update["avatar_color"] = raw["avatar_color"]
+    if raw.get("avatar_letter") is not None:
+        update["avatar_letter"] = (
+            (raw["avatar_letter"] or "?").strip()[:1].upper() or "?"
+        )
+    if "avatar_url" in raw:
+        url = (raw.get("avatar_url") or "").strip()
+        if not url:
+            update["avatar_url"] = None
+        else:
+            if len(url) > 4096 or not EXTERNAL_AVATAR_URL_RE.match(url):
+                raise HTTPException(status_code=400, detail="bad avatar_url")
+            update["avatar_url"] = url
+    if "bio" in raw:
+        bio = (raw.get("bio") or "").strip()
+        if len(bio) > 280:
+            raise HTTPException(status_code=400, detail="bio too long")
+        update["bio"] = bio or None
+    if raw.get("status") is not None:
+        if raw["status"] not in STATUS_CHOICES:
+            raise HTTPException(status_code=400, detail="bad status")
+        update["status"] = raw["status"]
+    if raw.get("ghost_visible_online") is not None:
+        update["ghost_visible_online"] = bool(raw["ghost_visible_online"])
+    if update:
+        await db.users.update_one({"id": ghost_id}, {"$set": update})
+    fresh = await db.users.find_one(
+        {"id": ghost_id}, {"_id": 0, "password_hash": 0}
+    )
+    out = _ghost_out(fresh)
+    await manager.broadcast({"type": "ghost_updated", "ghost": out})
+    await broadcast_presence_snapshot()
+    return out
+
+
+@api_router.delete("/ghosts/{ghost_id}")
+async def delete_ghost(ghost_id: str, _: dict = Depends(require_admin)):
+    target = await db.users.find_one(
+        {"id": ghost_id, "is_ghost": True}, {"_id": 0}
+    )
+    if not target:
+        raise HTTPException(status_code=404, detail="Ghost not found")
+    await db.users.delete_one({"id": ghost_id})
+    await manager.broadcast({"type": "ghost_deleted", "ghost_id": ghost_id})
+    await broadcast_presence_snapshot()
+    return {"ok": True}
+
+
+# ---------- type-as-user picker source ---------- #
+
+
+@api_router.get("/admin/typeable")
+async def admin_typeable(
+    q: Optional[str] = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=500),
+    _: dict = Depends(require_admin),
+):
+    qn = (q or "").strip().lower()
+    query: dict = {}
+    if qn:
+        query["username"] = {"$regex": f"^{re.escape(qn)}", "$options": "i"}
+    rows = (
+        await db.users.find(query, {"_id": 0, "password_hash": 0})
+        .sort("username", 1)
+        .to_list(limit + 50)
+    )
+    out: list[dict] = []
+    for u in rows:
+        if u.get("is_banned"):
+            continue
+        d = public_user(u)
+        if u.get("is_ghost"):
+            d["is_ghost"] = True
+        out.append(d)
+        if len(out) >= limit:
+            break
+    return out
 
 
 # --------------------------------------------------------------------------- #

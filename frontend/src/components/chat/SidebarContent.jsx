@@ -8,6 +8,7 @@ import {
   Moon,
   LogOut,
   Shield,
+  Ghost as GhostIcon,
 } from "lucide-react";
 import Avatar from "@/components/chat/Avatar";
 import UserPopover from "@/components/chat/UserPopover";
@@ -42,12 +43,14 @@ function ProfileAction({ icon: Icon, label, onClick, danger = false, accent = fa
 
 export default function SidebarContent({
   onlineUsers,
+  onlineCount,
   currentUser,
   onLogout,
   onOpenAdmin,
   onPanel,
 }) {
   const isAdmin = currentUser?.role === "admin";
+  const headerCount = typeof onlineCount === "number" ? onlineCount : onlineUsers.length;
   return (
     <div data-testid="chat-sidebar" className="flex h-full flex-col bg-neutral-950">
       <div className="px-5 pt-5 pb-2">
@@ -55,7 +58,7 @@ export default function SidebarContent({
           data-testid="chat-sidebar-online-header"
           className="text-xs font-semibold uppercase tracking-[0.22em] text-neutral-500"
         >
-          Online — {onlineUsers.length}
+          Online — {headerCount}
         </h2>
       </div>
 
@@ -71,6 +74,7 @@ export default function SidebarContent({
             key={u.id}
             data-testid="chat-sidebar-online-user"
             data-username={u.username}
+            data-is-ghost={u.is_ghost ? "true" : "false"}
           >
             <UserPopover user={u}>
               <button
@@ -90,8 +94,18 @@ export default function SidebarContent({
                   className={`h-1.5 w-1.5 rounded-full ${STATUS_DOTS[u.status] || "bg-green-500"}`}
                   title={u.status}
                 />
+                {/* Admins see a small ghost icon next to fake users.
+                    Non-admins receive the same data but without role=admin
+                    so this branch is gated on isAdmin. */}
+                {isAdmin && u.is_ghost && (
+                  <GhostIcon
+                    data-testid="online-row-ghost-mark"
+                    className="ml-auto h-3.5 w-3.5 shrink-0 text-fuchsia-300/80"
+                    aria-label="ghost"
+                  />
+                )}
                 {u.role === "admin" && (
-                  <span className="ml-auto rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                  <span className={`${isAdmin && u.is_ghost ? "" : "ml-auto"} rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300`}>
                     admin
                   </span>
                 )}
