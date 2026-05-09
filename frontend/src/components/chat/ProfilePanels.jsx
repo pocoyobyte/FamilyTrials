@@ -4,7 +4,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { AVATAR_PALETTE, avatarBgClass } from "@/lib/colors";
 import Avatar from "@/components/chat/Avatar";
-import { api, API_BASE } from "@/lib/api";
+import AvatarCropper from "@/components/chat/AvatarCropper";
+import { API_BASE } from "@/lib/api";
 import { toast } from "sonner";
 
 const STATUS_OPTIONS = [
@@ -67,7 +68,7 @@ export function StatusPanel({ user, onBack, onSave }) {
           </button>
         ))}
       </div>
-      <div className="border-t border-neutral-800 p-3">
+      <div className="border-t border-neutral-800 p-3 pb-14">
         <Button
           data-testid="profile-status-save-btn"
           onClick={submit}
@@ -91,6 +92,7 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [pendingFile, setPendingFile] = useState(null);
   const fileRef = useRef(null);
 
   const submit = async () => {
@@ -128,14 +130,29 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
   const onFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("File is too large (max 5 MB)");
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("File is too large (max 10 MB)");
+      if (fileRef.current) fileRef.current.value = "";
       return;
     }
+    // GIF: skip cropper (preserve animation), upload directly.
+    if (file.type === "image/gif") {
+      await uploadBlob(file, "image/gif");
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    setPendingFile(file);
+  };
+
+  const uploadBlob = async (blob, contentType) => {
     setUploading(true);
     try {
       const fd = new FormData();
-      fd.append("file", file);
+      const filename =
+        contentType === "image/gif" ? "avatar.gif" : "avatar.png";
+      const safeBlob =
+        blob instanceof File ? blob : new File([blob], filename, { type: contentType });
+      fd.append("file", safeBlob);
       const res = await fetch(`${API_BASE}/users/me/avatar`, {
         method: "POST",
         credentials: "include",
@@ -153,7 +170,6 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
       toast.error(err.message || "Upload failed");
     } finally {
       setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
     }
   };
 
@@ -165,6 +181,20 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
 
   return (
     <div data-testid="profile-edit-panel" data-mode={mode} className="flex h-full flex-col">
+      {pendingFile && (
+        <AvatarCropper
+          file={pendingFile}
+          onCancel={() => {
+            setPendingFile(null);
+            if (fileRef.current) fileRef.current.value = "";
+          }}
+          onSave={async (blob) => {
+            setPendingFile(null);
+            if (fileRef.current) fileRef.current.value = "";
+            await uploadBlob(blob, "image/png");
+          }}
+        />
+      )}
       <PanelHeader title={titles[mode]} onBack={onBack} />
       <div className="flex-1 overflow-y-auto px-4 py-4">
         <div className="mb-4 flex items-center gap-3">
@@ -250,7 +280,7 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
                   ) : (
                     <Upload className="mr-1.5 h-3.5 w-3.5" />
                   )}
-                  Upload PNG / JPEG / WEBP / GIF
+                  Upload PNG / JPEG / WEBP / GIF (≤ 10 MB)
                 </Button>
                 {avatarUrl && (
                   <button
@@ -326,7 +356,7 @@ export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mo
           </p>
         )}
       </div>
-      <div className="border-t border-neutral-800 p-3">
+      <div className="border-t border-neutral-800 p-3 pb-14">
         <Button
           data-testid="profile-edit-save-btn"
           onClick={submit}

@@ -1,14 +1,15 @@
 import React, { useEffect, useRef } from "react";
 import Message from "@/components/chat/Message";
 
-export default function MessageList({ messages, currentUserId, currentUsername, lookupUser, scrollToId, onScrolledTo }) {
-  const bottomRef = useRef(null);
-  const scrollHostRef = useRef(null);
-
-  useEffect(() => {
-    if (scrollToId) return; // scrollToId branch handles its own scroll
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, scrollToId]);
+export default function MessageList({
+  messages,
+  currentUserId,
+  lookupUser,
+  mentionLookup,
+  scrollToId,
+  onScrolledTo,
+}) {
+  const sentinel = useRef(null);
 
   useEffect(() => {
     if (!scrollToId) return;
@@ -16,12 +17,12 @@ export default function MessageList({ messages, currentUserId, currentUsername, 
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.add("animate-mention-pulse");
-    const timer = setTimeout(() => {
+    const t = setTimeout(() => {
       el.classList.remove("animate-mention-pulse");
       onScrolledTo?.();
     }, 2200);
-    return () => clearTimeout(timer);
-  }, [scrollToId, messages, onScrolledTo]);
+    return () => clearTimeout(t);
+  }, [scrollToId, onScrolledTo]);
 
   if (!messages.length) {
     return (
@@ -36,7 +37,6 @@ export default function MessageList({ messages, currentUserId, currentUsername, 
 
   return (
     <div
-      ref={scrollHostRef}
       data-testid="chat-message-list"
       className="flex flex-col gap-1 px-2 py-4 sm:px-4"
     >
@@ -45,11 +45,11 @@ export default function MessageList({ messages, currentUserId, currentUsername, 
           key={m.id}
           message={m}
           currentUserId={currentUserId}
-          currentUsername={currentUsername}
           lookupUser={lookupUser}
+          mentionLookup={mentionLookup}
         />
       ))}
-      <div ref={bottomRef} />
+      <div ref={sentinel} data-testid="chat-message-list-end" />
     </div>
   );
 }

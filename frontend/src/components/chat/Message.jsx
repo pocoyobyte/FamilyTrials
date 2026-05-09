@@ -1,6 +1,6 @@
 import React from "react";
 import Avatar from "@/components/chat/Avatar";
-import MarkdownText from "@/components/chat/MarkdownText";
+import MessageBody from "@/components/chat/MessageBody";
 import UserPopover from "@/components/chat/UserPopover";
 
 function formatTime(iso) {
@@ -12,13 +12,11 @@ function formatTime(iso) {
   }
 }
 
-export default function Message({ message, currentUserId, currentUsername, lookupUser }) {
+export default function Message({ message, currentUserId, lookupUser, mentionLookup }) {
   const mentionsMe =
     Array.isArray(message.mentioned_user_ids) &&
     message.mentioned_user_ids.includes(currentUserId);
 
-  // Hydrate the popover with the latest known user info if available; otherwise
-  // fall back to the snapshot fields stored on the message.
   const popoverUser = (lookupUser && lookupUser(message.user_id)) || {
     id: message.user_id,
     username: message.username_snapshot,
@@ -70,7 +68,11 @@ export default function Message({ message, currentUserId, currentUsername, looku
           <span className="text-xs text-neutral-500">{formatTime(message.created_at)}</span>
         </div>
         <div data-testid="chat-message-text" className="mt-0.5 break-words">
-          <MarkdownText text={message.text} currentUsername={currentUsername} />
+          <MessageBody
+            text={message.text}
+            currentUserId={currentUserId}
+            mentionLookup={mentionLookup}
+          />
         </div>
       </div>
     </div>

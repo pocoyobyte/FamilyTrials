@@ -53,9 +53,12 @@ export default function App() {
           richColors
           theme="dark"
           position="bottom-right"
+          closeButton
           toastOptions={{
             classNames: {
               toast: "bg-neutral-900 text-neutral-50 border border-neutral-800",
+              closeButton:
+                "bg-neutral-800 text-neutral-300 hover:bg-neutral-700 hover:text-white border border-neutral-700",
             },
           }}
         />

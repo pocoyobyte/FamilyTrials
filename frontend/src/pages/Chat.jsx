@@ -20,6 +20,8 @@ import {
   EditProfilePanel,
 } from "@/components/chat/ProfilePanels";
 
+const NEAR_BOTTOM_PX = 100;
+
 export default function Chat() {
   const { user, logout, refresh } = useAuth();
   const navigate = useNavigate();
@@ -34,14 +36,33 @@ export default function Chat() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [scrollToId, setScrollToId] = useState(null);
+  // userMap accrues full user objects from any source (online list, message
+  // author snapshots, mention payloads, /me) so mention pills always resolve.
+  const [userMap, setUserMap] = useState({});
 
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
   const activeChannelIdRef = useRef(null);
+  const scrollHostRef = useRef(null);
 
   useEffect(() => {
     activeChannelIdRef.current = activeChannelId;
   }, [activeChannelId]);
+
+  // Add current user to userMap so self-mentions resolve immediately
+  useEffect(() => {
+    if (user?.id) setUserMap((prev) => ({ ...prev, [user.id]: { ...prev[user.id], ...user } }));
+  }, [user]);
+
+  // Online list → userMap
+  useEffect(() => {
+    if (!onlineUsers.length) return;
+    setUserMap((prev) => {
+      const next = { ...prev };
+      for (const u of onlineUsers) next[u.id] = { ...next[u.id], ...u };
+      return next;
+    });
+  }, [onlineUsers]);
 
   // ----- Initial unread count -----
   useEffect(() => {
@@ -75,6 +96,27 @@ export default function Chat() {
     reloadChannels();
   }, [reloadChannels]);
 
+  // Helper: ingest message snapshot authors into userMap
+  const ingestMessageAuthors = useCallback((msgs) => {
+    if (!msgs?.length) return;
+    setUserMap((prev) => {
+      const next = { ...prev };
+      for (const m of msgs) {
+        const id = m.user_id;
+        if (!id) continue;
+        next[id] = {
+          id,
+          username: m.username_snapshot,
+          avatar_color: m.avatar_color_snapshot,
+          avatar_letter: m.avatar_letter_snapshot,
+          avatar_url: m.avatar_url_snapshot,
+          ...(next[id] || {}),
+        };
+      }
+      return next;
+    });
+  }, []);
+
   // ----- Load messages for the active channel -----
   useEffect(() => {
     if (!activeChannelId) return;
@@ -82,11 +124,11 @@ export default function Chat() {
     let cancel = false;
     (async () => {
       try {
-        const { data } = await api.get(
-          `/channels/${activeChannelId}/messages`,
-        );
-        if (!cancel)
+        const { data } = await api.get(`/channels/${activeChannelId}/messages`);
+        if (!cancel) {
           setMessagesByChannel((prev) => ({ ...prev, [activeChannelId]: data }));
+          ingestMessageAuthors(data);
+        }
       } catch {
         // ignore
       }
@@ -94,7 +136,46 @@ export default function Chat() {
     return () => {
       cancel = true;
     };
-  }, [activeChannelId, messagesByChannel]);
+  }, [activeChannelId, messagesByChannel, ingestMessageAuthors]);
+
+  // ----- Auto-scroll behaviour -----
+  // Track whether user is near bottom RIGHT BEFORE we add a new message so we
+  // can decide whether to scroll. Stored in a ref so it's read from the latest
+  // event handler.
+  const wasNearBottomRef = useRef(true);
+  const recordScrollState = useCallback(() => {
+    const el = scrollHostRef.current;
+    if (!el) return;
+    wasNearBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+  }, []);
+
+  const scrollToBottom = useCallback((behavior = "auto") => {
+    const el = scrollHostRef.current;
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior });
+    });
+  }, []);
+
+  // Scroll to bottom when the active channel changes
+  useEffect(() => {
+    wasNearBottomRef.current = true;
+    if (!activeChannelId) return;
+    // RAF-after-RAF so layout has measured before we scroll
+    requestAnimationFrame(() => requestAnimationFrame(() => scrollToBottom("auto")));
+  }, [activeChannelId, scrollToBottom]);
+
+  // After messages mutate, auto-scroll only if we WERE near the bottom.
+  const messages = messagesByChannel[activeChannelId] || [];
+  const messagesLength = messages.length;
+  const lastMessageId = messages[messagesLength - 1]?.id;
+  useEffect(() => {
+    if (scrollToId) return; // jump-scroll path handles its own scroll
+    if (wasNearBottomRef.current) {
+      scrollToBottom("smooth");
+    }
+  }, [messagesLength, lastMessageId, scrollToId, scrollToBottom]);
 
   // ----- WebSocket lifecycle -----
   const connectWs = useCallback(() => {
@@ -126,24 +207,25 @@ export default function Chat() {
           break;
         case "presence_update":
           setOnlineUsers((prev) =>
-            prev.map((u) =>
-              u.id === data.user_id ? { ...u, status: data.status } : u,
-            ),
+            prev.map((u) => (u.id === data.user_id ? { ...u, status: data.status } : u)),
           );
           break;
         case "profile_update":
           setOnlineUsers((prev) =>
             prev.map((u) => (u.id === data.user.id ? { ...u, ...data.user } : u)),
           );
+          setUserMap((prev) => ({ ...prev, [data.user.id]: { ...prev[data.user.id], ...data.user } }));
           if (user?.id === data.user.id) refresh();
           break;
         case "message": {
           const m = data.message;
+          recordScrollState();
           setMessagesByChannel((prev) => {
             const list = prev[m.channel_id] || [];
             if (list.some((x) => x.id === m.id)) return prev;
             return { ...prev, [m.channel_id]: [...list, m] };
           });
+          ingestMessageAuthors([m]);
           break;
         }
         case "mention":
@@ -162,9 +244,7 @@ export default function Chat() {
           break;
         case "channel_updated":
           setChannels((prev) =>
-            prev.map((c) =>
-              c.id === data.channel.id ? { ...c, ...data.channel } : c,
-            ),
+            prev.map((c) => (c.id === data.channel.id ? { ...c, ...data.channel } : c)),
           );
           break;
         case "channel_deleted": {
@@ -231,7 +311,7 @@ export default function Chat() {
         // noop
       }
     };
-  }, [user, logout, navigate, refresh, reloadChannels]);
+  }, [user, logout, navigate, refresh, reloadChannels, ingestMessageAuthors, recordScrollState]);
 
   useEffect(() => {
     connectWs();
@@ -253,6 +333,8 @@ export default function Chat() {
     async (text) => {
       const ch = channels.find((c) => c.id === activeChannelId);
       if (!ch) return;
+      // Always assume "user posted" → scroll to bottom on next render
+      wasNearBottomRef.current = true;
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "send", channel_id: ch.id, text }));
@@ -265,11 +347,12 @@ export default function Chat() {
           if (list.some((x) => x.id === data.id)) return prev;
           return { ...prev, [ch.id]: [...list, data] };
         });
+        ingestMessageAuthors([data]);
       } catch (err) {
         toast.error(err?.response?.data?.detail || "Could not send");
       }
     },
-    [channels, activeChannelId],
+    [channels, activeChannelId, ingestMessageAuthors],
   );
 
   const handleLogout = useCallback(async () => {
@@ -288,9 +371,6 @@ export default function Chat() {
     [user, refresh],
   );
 
-  // FIX duplicate-panel bug: only set the panel state. Do NOT also open the
-  // mobile Sheet — on desktop the aside is already visible and would render the
-  // same panel under a stacked drawer.
   const handlePanelOpen = useCallback((p) => {
     if (p === "appearance") {
       toast.message("More themes coming soon.");
@@ -304,7 +384,6 @@ export default function Chat() {
     setSidebarOpen(false);
   }, []);
 
-  // Notification jump: switch to channel + ensure messages loaded + scroll
   const jumpToNotification = useCallback(
     async (n) => {
       if (!n) return;
@@ -317,21 +396,19 @@ export default function Chat() {
         prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
       );
       setUnreadCount((c) => Math.max(0, c - 1));
-
-      // ensure channel messages are loaded
       if (!messagesByChannel[n.channel_id]) {
         try {
           const { data } = await api.get(`/channels/${n.channel_id}/messages`);
           setMessagesByChannel((prev) => ({ ...prev, [n.channel_id]: data }));
+          ingestMessageAuthors(data);
         } catch {
           // ignore
         }
       }
       setActiveChannelId(n.channel_id);
-      // delay scroll so the message is in DOM
-      setTimeout(() => setScrollToId(n.message_id), 60);
+      setTimeout(() => setScrollToId(n.message_id), 80);
     },
-    [messagesByChannel],
+    [messagesByChannel, ingestMessageAuthors],
   );
 
   const handleNotificationsLoaded = useCallback((items, count) => {
@@ -353,34 +430,36 @@ export default function Chat() {
     });
   }, [onlineUsers, user]);
 
-  const lookupUser = useCallback(
-    (id) => onlineUsers.find((u) => u.id === id),
-    [onlineUsers],
+  const lookupUser = useCallback((id) => userMap[id] || null, [userMap]);
+
+  // Resolve @username (case-insensitive) against everyone we've ever seen.
+  // Also matches the current user even before any onlineUsers hello arrives.
+  const mentionLookup = useCallback(
+    (username) => {
+      if (!username) return null;
+      const target = username.toLowerCase();
+      for (const id of Object.keys(userMap)) {
+        const u = userMap[id];
+        if (u?.username && u.username.toLowerCase() === target) return u;
+      }
+      return null;
+    },
+    [userMap],
   );
 
   const activeChannel = channels.find((c) => c.id === activeChannelId);
   const isAdmin = user?.role === "admin";
   const isMuted = !!user?.is_muted && !isAdmin;
   const isReadonly = !!activeChannel?.is_readonly && !isAdmin;
-  const messages = messagesByChannel[activeChannelId] || [];
 
   let readonlyMessage = null;
   if (isMuted) readonlyMessage = "you are muted";
   else if (isReadonly) readonlyMessage = "this channel is read-only";
 
-  // The panel is rendered EXACTLY ONCE per breakpoint:
-  //   • desktop (md+): inside the persistent <aside>, replacing SidebarContent
-  //   • mobile (<md):  inside the Sheet drawer when sidebarOpen is true
-  // The Sheet is gated by `md:hidden` on its trigger; we never render both at
-  // the same breakpoint, so a single X click closes the visible one cleanly.
   const renderSidebarBody = () =>
     panel ? (
       panel === "status" ? (
-        <StatusPanel
-          user={user}
-          onBack={handleClosePanel}
-          onSave={savePatch}
-        />
+        <StatusPanel user={user} onBack={handleClosePanel} onSave={savePatch} />
       ) : (
         <EditProfilePanel
           user={user}
@@ -409,13 +488,13 @@ export default function Chat() {
   return (
     <div
       data-testid="chat-page"
-      className="flex h-screen w-full overflow-hidden bg-neutral-900 text-neutral-50"
+      className="flex h-screen min-h-0 w-full overflow-hidden bg-neutral-900 text-neutral-50"
       style={{ fontFamily: "'IBM Plex Sans', sans-serif" }}
     >
-      {/* Main column */}
-      <div className="flex h-full min-w-0 flex-1 flex-col">
-        <div className="flex items-center md:contents">
-          {/* mobile: hamburger to open Sheet */}
+      {/* Main column — proper flex chain with min-h-0 so the message scroll
+          area takes only the remaining space, no overlap with header/input. */}
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center md:contents">
           <button
             type="button"
             data-testid="chat-mobile-menu-btn"
@@ -444,32 +523,43 @@ export default function Chat() {
             />
           </div>
         </div>
-        <div data-testid="chat-scroll" className="flex-1 overflow-y-auto">
+
+        <div
+          ref={scrollHostRef}
+          data-testid="chat-scroll"
+          onScroll={recordScrollState}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
           <MessageList
             messages={messages}
             currentUserId={user?.id}
-            currentUsername={user?.username}
             lookupUser={lookupUser}
+            mentionLookup={mentionLookup}
             scrollToId={scrollToId}
             onScrolledTo={() => setScrollToId(null)}
           />
         </div>
+
         {!wsReady && (
           <div
             data-testid="chat-ws-status"
-            className="mx-3 mb-1 rounded-md border border-amber-500/20 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-300 sm:mx-6"
+            className="mx-3 mb-1 shrink-0 rounded-md border border-amber-500/20 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-300 sm:mx-6"
           >
             reconnecting…
           </div>
         )}
-        <InputBar
-          onSend={sendMessage}
-          disabled={isReadonly || isMuted}
-          readonlyMessage={readonlyMessage}
-        />
+
+        <div className="shrink-0">
+          <InputBar
+            onSend={sendMessage}
+            disabled={isReadonly || isMuted}
+            readonlyMessage={readonlyMessage}
+            channelId={activeChannelId}
+          />
+        </div>
       </div>
 
-      {/* Desktop sidebar — single owner of the panel/sidebar at md+ */}
+      {/* Desktop sidebar */}
       <aside
         data-testid="chat-sidebar-desktop"
         className="hidden h-full w-[320px] shrink-0 border-l border-neutral-800 md:flex md:flex-col"
@@ -477,7 +567,7 @@ export default function Chat() {
         {renderSidebarBody()}
       </aside>
 
-      {/* Mobile drawer — single owner of the panel/sidebar at <md */}
+      {/* Mobile drawer */}
       <Sheet
         open={sidebarOpen}
         onOpenChange={(o) => {

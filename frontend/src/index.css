@@ -116,6 +116,23 @@ code {
     animation: mention-pulse 2s ease-out;
 }
 
+/* Sonner: keep the X close button visible at all times (default is on hover only). */
+[data-sonner-toaster] [data-sonner-toast] [data-close-button] {
+    opacity: 1 !important;
+    transform: none !important;
+    width: 22px;
+    height: 22px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+[data-sonner-toaster] [data-sonner-toast] [data-close-button] svg {
+    width: 14px;
+    height: 14px;
+}
+
 /* Slim scrollbars to fit the dark aesthetic */
 ::-webkit-scrollbar {
     width: 8px;

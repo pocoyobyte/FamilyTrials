@@ -189,7 +189,7 @@ EXTERNAL_AVATAR_URL_RE = re.compile(
     r"^(https?://|data:image/(png|jpe?g|gif|webp);)",
     re.IGNORECASE,
 )
-MAX_AVATAR_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_AVATAR_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_GIF_DIM = 512
 RASTER_AVATAR_DIM = 256
 
@@ -1171,6 +1171,73 @@ class BulkUserItem(BaseModel):
 
 class BulkUsersIn(BaseModel):
     users: list[BulkUserItem]
+
+
+@api_router.get("/users/mentionable")
+async def mentionable_users(
+    channel_id: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=""),
+    limit: int = Query(default=8, ge=1, le=50),
+    current_user: dict = Depends(get_current_user),
+):
+    """Suggestions for the @-mention popover in the message composer.
+
+    Returns recent posters in the given channel first (most-recent first,
+    deduplicated), then alphabetical fill from the rest of the user table.
+    `q` is a case-insensitive prefix filter on username."""
+    qn = (q or "").strip().lower()
+
+    recent_authors: list[str] = []
+    seen_ids: set[str] = set()
+    if channel_id:
+        async for m in (
+            db.messages.find(
+                {"channel_id": channel_id}, {"_id": 0, "user_id": 1}
+            )
+            .sort("created_at", -1)
+            .limit(200)
+        ):
+            uid = m.get("user_id")
+            if uid and uid not in seen_ids:
+                seen_ids.add(uid)
+                recent_authors.append(uid)
+
+    out: list[dict] = []
+    out_ids: set[str] = set()
+
+    if recent_authors:
+        rows = await db.users.find(
+            {"id": {"$in": recent_authors}}, {"_id": 0, "password_hash": 0}
+        ).to_list(len(recent_authors))
+        by_id = {u["id"]: u for u in rows}
+        for uid in recent_authors:
+            u = by_id.get(uid)
+            if not u:
+                continue
+            if qn and not u["username"].lower().startswith(qn):
+                continue
+            out.append(public_user(u))
+            out_ids.add(u["id"])
+            if len(out) >= limit:
+                break
+
+    if len(out) < limit:
+        query: dict = {}
+        if qn:
+            query["username"] = {"$regex": f"^{re.escape(qn)}", "$options": "i"}
+        async for u in (
+            db.users.find(query, {"_id": 0, "password_hash": 0})
+            .sort("username", 1)
+            .limit(limit + 30)
+        ):
+            if u["id"] in out_ids:
+                continue
+            out.append(public_user(u))
+            out_ids.add(u["id"])
+            if len(out) >= limit:
+                break
+
+    return out[:limit]
 
 
 @api_router.post("/users/bulk")

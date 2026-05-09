@@ -1,0 +1,35 @@
+{
+  "summary": "Phase 2.5 polish round (6 fixes) verified end-to-end. Backend: 6/6 pytest passing in /app/backend/tests/phase25_polish_test.py — 10MB cap (11MB->413, ~9MB->200), GET /api/users/mentionable auth gate (401 unauth), case-insensitive prefix filter, recent-channel-authors-first ordering, and @mention notification regression (per-user notification persists with preview text and bumps unread_count). Frontend (Playwright on Hero session): Fix 1 markdown trim works — bold+italic only, ~~strike~~/`code`/# heading/- bullet/> quote/https URL all literal in the rendered message body (no <strong> for ~~, no <code>, no <h1-3>, no <ul>/<li>, no <a>); Fix 2 mention popover [data-testid='chat-mention-popover'] opens on '@H', ArrowDown+Enter inserts exactly '@Hero ' with trailing space, Escape closes; Fix 3 self-mention renders @Hero as YELLOW pill with bubble accent (visible amber pill on screenshot); Fix 4 layout proper — header pinned, message scroll, input bar pinned at bottom, no clipping; Fix 5 Upload button label updated to '≤ 10 MB' and file input wired through cropper flow; Fix 6 sonner [data-close-button] always-visible CSS rule confirmed compiled into stylesheet (width:22px, opacity:1 !important). No regressions seen in Phase 1/2/2.5 prior items (login, message send, channels Main visible, notifications endpoint working).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/phase25_polish_test.py",
+    "/app/test_reports/pytest/phase25_polish_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is now ~1565 lines — exceeds the 700-line guideline; consider splitting into routers/auth.py, routers/users.py, routers/channels.py, routers/notifications.py, routers/avatars.py and a shared deps.py.",
+    "GET /api/users/mentionable does NOT exclude the caller from suggestions — typing '@H' as Hero will surface Hero as the top option (and selecting it produces a self-mention with the yellow pill). Behaviour matches the screenshot but consider whether self-mention should be promoted; if not, filter `current_user['id']` out of the result.",
+    "MENTION_RE permits leading '_' or '.' (e.g. '@_foo' or '@.bar') while username creation requires alnum-leading; tighten to r'@([A-Za-z0-9][A-Za-z0-9_.]{1,23})' so the producer regex matches the consumer's validation.",
+    "Avatar upload still decodes the full image with PIL before validating dimensions; static raster size is uncapped except by MAX_AVATAR_BYTES (10MB). A 9.5MB PNG that decodes to 30000x30000 px would now actually decode (Image.MAX_IMAGE_PIXELS=64M guards bombs >~64MP, but 30k*30k=900M would raise — good). However a 25k*25k decodable file (~625MP) would still be allowed to begin decoding and trigger DecompressionBombWarning before the existing guard short-circuits at 64MP. Behaviour acceptable; documenting for clarity.",
+    "_process_image_bytes returns 413 for animated GIFs >512px but does NOT cap GIF total frames or duration — a 512x512 GIF with 500 frames could still be persisted. Consider a frame-count cap (e.g. 60).",
+    "/api/users/mentionable returns full public_user dict for every row (including avatar_color/avatar_letter/avatar_url); for popovers a slimmer payload {id,username,avatar_*} would reduce payload size for large user bases."
+  ],
+  "updated_files": [
+    "/app/backend/tests/phase25_polish_test.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Admin: Hero / wppq2001..  (seeded). Test members minted per run as p25_hera_<ts>, p25_henry_<ts>, p25_alpha_<ts> with password 'testpass'.",
+  "seed_data_creation": "Created p25_hera_<ts>, p25_henry_<ts>, p25_alpha_<ts> members and a few @-mention messages in #Main as part of the recent-author-first / mention-notification regression tests. Avatar upload test set Hero's avatar to a fresh 1700x1700 random-noise PNG.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase 2.5 polish backend regression suite at /app/backend/tests/phase25_polish_test.py — runnable as `cd /app && python -m pytest backend/tests/phase25_polish_test.py -v`. Note: chat input testid is now 'chat-input' (not 'chat-input-textarea' like earlier iterations); use that selector for Playwright. The mention popover testid is 'chat-mention-popover'. Sonner toaster is mounted with closeButton prop and an !important CSS override at [data-sonner-toaster] [data-sonner-toast] [data-close-button]. Backend MAX_AVATAR_BYTES=10MB lives at server.py:192. New /api/users/mentionable lives at server.py:1176.",
+  "rca of the issue": "No bugs. All six Phase 2.5 polish fixes verified working as specified. Initial Playwright run hit a stale selector ('chat-input-textarea') from earlier iterations — fixed in second pass with the current selector ('chat-input'); no app code changes required."
+}
