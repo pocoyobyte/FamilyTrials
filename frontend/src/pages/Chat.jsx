@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Menu } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { api, wsUrl } from "@/lib/api";
 import { toast } from "sonner";
@@ -29,8 +30,10 @@ export default function Chat() {
   const [onlineUsers, setOnlineUsers] = useState([]);
   const [wsReady, setWsReady] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  // panel: null | "status" | "edit-full" | "edit-avatar" | "edit-username" | "appearance"
   const [panel, setPanel] = useState(null);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [scrollToId, setScrollToId] = useState(null);
 
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
@@ -39,6 +42,19 @@ export default function Chat() {
   useEffect(() => {
     activeChannelIdRef.current = activeChannelId;
   }, [activeChannelId]);
+
+  // ----- Initial unread count -----
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data } = await api.get("/notifications?unread=true&limit=50");
+        setNotifications(data.items || []);
+        setUnreadCount(data.unread_count || 0);
+      } catch {
+        // ignore
+      }
+    })();
+  }, []);
 
   // ----- Load channels list -----
   const reloadChannels = useCallback(async () => {
@@ -130,6 +146,15 @@ export default function Chat() {
           });
           break;
         }
+        case "mention":
+          if (data.notification) {
+            setNotifications((prev) => [data.notification, ...prev].slice(0, 50));
+            setUnreadCount((c) => c + 1);
+            toast.message(`@${data.notification.from_username} mentioned you`, {
+              description: data.notification.preview,
+            });
+          }
+          break;
         case "channel_created":
           setChannels((prev) =>
             prev.some((c) => c.id === data.channel.id) ? prev : [...prev, data.channel],
@@ -230,9 +255,7 @@ export default function Chat() {
       if (!ch) return;
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(
-          JSON.stringify({ type: "send", channel_id: ch.id, text }),
-        );
+        ws.send(JSON.stringify({ type: "send", channel_id: ch.id, text }));
         return;
       }
       try {
@@ -254,12 +277,10 @@ export default function Chat() {
     navigate("/", { replace: true });
   }, [logout, navigate]);
 
-  // Self-edit profile patch
   const savePatch = useCallback(
     async (patch) => {
       if (!user?.id) return;
       const { data } = await api.patch(`/users/${user.id}`, patch);
-      // reflect in own auth state
       await refresh();
       toast.success("Saved");
       return data;
@@ -267,13 +288,55 @@ export default function Chat() {
     [user, refresh],
   );
 
+  // FIX duplicate-panel bug: only set the panel state. Do NOT also open the
+  // mobile Sheet — on desktop the aside is already visible and would render the
+  // same panel under a stacked drawer.
   const handlePanelOpen = useCallback((p) => {
     if (p === "appearance") {
       toast.message("More themes coming soon.");
       return;
     }
     setPanel(p);
-    setSidebarOpen(true);
+  }, []);
+
+  const handleClosePanel = useCallback(() => {
+    setPanel(null);
+    setSidebarOpen(false);
+  }, []);
+
+  // Notification jump: switch to channel + ensure messages loaded + scroll
+  const jumpToNotification = useCallback(
+    async (n) => {
+      if (!n) return;
+      try {
+        await api.post(`/notifications/${n.id}/read`);
+      } catch {
+        // ignore
+      }
+      setNotifications((prev) =>
+        prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+
+      // ensure channel messages are loaded
+      if (!messagesByChannel[n.channel_id]) {
+        try {
+          const { data } = await api.get(`/channels/${n.channel_id}/messages`);
+          setMessagesByChannel((prev) => ({ ...prev, [n.channel_id]: data }));
+        } catch {
+          // ignore
+        }
+      }
+      setActiveChannelId(n.channel_id);
+      // delay scroll so the message is in DOM
+      setTimeout(() => setScrollToId(n.message_id), 60);
+    },
+    [messagesByChannel],
+  );
+
+  const handleNotificationsLoaded = useCallback((items, count) => {
+    setNotifications(items || []);
+    setUnreadCount(count || 0);
   }, []);
 
   const sortedOnline = useMemo(() => {
@@ -290,51 +353,58 @@ export default function Chat() {
     });
   }, [onlineUsers, user]);
 
+  const lookupUser = useCallback(
+    (id) => onlineUsers.find((u) => u.id === id),
+    [onlineUsers],
+  );
+
   const activeChannel = channels.find((c) => c.id === activeChannelId);
   const isAdmin = user?.role === "admin";
-  // Admins bypass mute and readonly server-side, so don't show those UI states.
   const isMuted = !!user?.is_muted && !isAdmin;
   const isReadonly = !!activeChannel?.is_readonly && !isAdmin;
   const messages = messagesByChannel[activeChannelId] || [];
 
   let readonlyMessage = null;
-  if (isMuted) {
-    readonlyMessage = "you are muted";
-  } else if (isReadonly) {
-    readonlyMessage = "this channel is read-only";
-  }
+  if (isMuted) readonlyMessage = "you are muted";
+  else if (isReadonly) readonlyMessage = "this channel is read-only";
 
-  // ---- Sidebar / Panel views ----
-  const sidebarContentNode = panel ? (
-    panel === "status" ? (
-      <StatusPanel
-        user={user}
-        onBack={() => setPanel(null)}
-        onSave={savePatch}
-      />
+  // The panel is rendered EXACTLY ONCE per breakpoint:
+  //   • desktop (md+): inside the persistent <aside>, replacing SidebarContent
+  //   • mobile (<md):  inside the Sheet drawer when sidebarOpen is true
+  // The Sheet is gated by `md:hidden` on its trigger; we never render both at
+  // the same breakpoint, so a single X click closes the visible one cleanly.
+  const renderSidebarBody = () =>
+    panel ? (
+      panel === "status" ? (
+        <StatusPanel
+          user={user}
+          onBack={handleClosePanel}
+          onSave={savePatch}
+        />
+      ) : (
+        <EditProfilePanel
+          user={user}
+          onBack={handleClosePanel}
+          onSave={savePatch}
+          onAfterAvatarUpload={refresh}
+          mode={
+            panel === "edit-avatar"
+              ? "avatar"
+              : panel === "edit-username"
+                ? "username"
+                : "full"
+          }
+        />
+      )
     ) : (
-      <EditProfilePanel
-        user={user}
-        onBack={() => setPanel(null)}
-        onSave={savePatch}
-        mode={
-          panel === "edit-avatar"
-            ? "avatar"
-            : panel === "edit-username"
-              ? "username"
-              : "full"
-        }
+      <SidebarContent
+        onlineUsers={sortedOnline}
+        currentUser={user}
+        onLogout={handleLogout}
+        onOpenAdmin={() => navigate("/admin")}
+        onPanel={handlePanelOpen}
       />
-    )
-  ) : (
-    <SidebarContent
-      onlineUsers={sortedOnline}
-      currentUser={user}
-      onLogout={handleLogout}
-      onOpenAdmin={() => navigate("/admin")}
-      onPanel={handlePanelOpen}
-    />
-  );
+    );
 
   return (
     <div
@@ -344,18 +414,45 @@ export default function Chat() {
     >
       {/* Main column */}
       <div className="flex h-full min-w-0 flex-1 flex-col">
-        <Header
-          channels={channels}
-          activeChannelId={activeChannelId}
-          onSwitchChannel={setActiveChannelId}
-          isAdmin={isAdmin}
-          onOpenSidebar={() => {
-            setPanel(null);
-            setSidebarOpen(true);
-          }}
-        />
+        <div className="flex items-center md:contents">
+          {/* mobile: hamburger to open Sheet */}
+          <button
+            type="button"
+            data-testid="chat-mobile-menu-btn"
+            onClick={() => {
+              setPanel(null);
+              setSidebarOpen(true);
+            }}
+            className="cursor-pointer mr-1 rounded-md p-2 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100 md:hidden"
+            aria-label="open sidebar"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <Header
+              channels={channels}
+              activeChannelId={activeChannelId}
+              onSwitchChannel={(id) => {
+                setActiveChannelId(id);
+                setScrollToId(null);
+              }}
+              isAdmin={isAdmin}
+              notifications={notifications}
+              unreadCount={unreadCount}
+              onNotificationsLoaded={handleNotificationsLoaded}
+              onJumpToNotification={jumpToNotification}
+            />
+          </div>
+        </div>
         <div data-testid="chat-scroll" className="flex-1 overflow-y-auto">
-          <MessageList messages={messages} />
+          <MessageList
+            messages={messages}
+            currentUserId={user?.id}
+            currentUsername={user?.username}
+            lookupUser={lookupUser}
+            scrollToId={scrollToId}
+            onScrolledTo={() => setScrollToId(null)}
+          />
         </div>
         {!wsReady && (
           <div
@@ -372,26 +469,32 @@ export default function Chat() {
         />
       </div>
 
-      {/* Desktop sidebar */}
+      {/* Desktop sidebar — single owner of the panel/sidebar at md+ */}
       <aside
         data-testid="chat-sidebar-desktop"
         className="hidden h-full w-[320px] shrink-0 border-l border-neutral-800 md:flex md:flex-col"
       >
-        {sidebarContentNode}
+        {renderSidebarBody()}
       </aside>
 
-      {/* Mobile drawer */}
-      <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+      {/* Mobile drawer — single owner of the panel/sidebar at <md */}
+      <Sheet
+        open={sidebarOpen}
+        onOpenChange={(o) => {
+          setSidebarOpen(o);
+          if (!o) setPanel(null);
+        }}
+      >
         <SheetContent
           side="right"
           data-testid="chat-sidebar-mobile"
-          className="w-[320px] max-w-[85vw] border-neutral-800 bg-neutral-950 p-0 text-neutral-50 sm:max-w-[85vw]"
+          className="w-[320px] max-w-[85vw] border-neutral-800 bg-neutral-950 p-0 text-neutral-50 md:hidden sm:max-w-[85vw]"
         >
           <SheetTitle className="sr-only">Profile and online users</SheetTitle>
           <SheetDescription className="sr-only">
             View who is online and access your profile actions.
           </SheetDescription>
-          {sidebarContentNode}
+          {renderSidebarBody()}
         </SheetContent>
       </Sheet>
     </div>

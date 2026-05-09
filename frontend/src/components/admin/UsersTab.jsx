@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, Search, X } from "lucide-react";
+import { Loader2, Plus, Search, Users as UsersIcon, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import UserRow from "@/components/admin/UserRow";
 import BatchActionBar from "@/components/admin/BatchActionBar";
+import BulkCreate from "@/components/admin/BulkCreate";
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -104,6 +105,7 @@ export default function UsersTab() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(new Set());
   const [creating, setCreating] = useState(false);
+  const [bulkMode, setBulkMode] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -205,11 +207,27 @@ export default function UsersTab() {
         <Button
           data-testid="admin-users-create-btn"
           size="sm"
-          onClick={() => setCreating((v) => !v)}
-          className="h-9 gap-1 bg-indigo-500 text-xs hover:bg-indigo-400"
+          onClick={() => {
+            setCreating((v) => !v);
+            setBulkMode(false);
+          }}
+          className="cursor-pointer h-9 gap-1 bg-indigo-500 text-xs hover:bg-indigo-400"
         >
           <Plus className="h-3.5 w-3.5" />
           Create User
+        </Button>
+        <Button
+          data-testid="admin-users-bulk-btn"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setBulkMode((v) => !v);
+            setCreating(false);
+          }}
+          className="cursor-pointer h-9 gap-1 border-neutral-800 bg-neutral-900 text-xs text-neutral-200 hover:bg-neutral-800"
+        >
+          <UsersIcon className="h-3.5 w-3.5" />
+          Bulk create
         </Button>
       </div>
 
@@ -220,6 +238,19 @@ export default function UsersTab() {
             setCreating(false);
           }}
           onCancel={() => setCreating(false)}
+        />
+      )}
+
+      {bulkMode && (
+        <BulkCreate
+          existingUsernames={users.map((u) => u.username)}
+          onCreated={(created) => {
+            if (created.length) {
+              setUsers((prev) => [...created, ...prev]);
+            }
+            setBulkMode(false);
+          }}
+          onCancel={() => setBulkMode(false)}
         />
       )}
 

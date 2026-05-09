@@ -1,34 +1,50 @@
-import React from "react";
+import React, { useState } from "react";
 import { avatarBgClass } from "@/lib/colors";
 
 /**
- * Colored letter avatar.
- *
- * size: "sm" (h-8 w-8) | "md" (h-10 w-10) | "lg" (h-14 w-14)
- * online: when set, render a green presence dot
+ * Colored letter avatar with optional image (avatar_url) overlay.
+ * Always renders a circle with object-cover so any image fits cleanly.
+ * Falls back to the colored letter on missing/broken image.
  */
 export default function Avatar({
   letter = "?",
   color = "indigo",
+  url = null,
   size = "md",
   online = false,
   ringClass = "ring-neutral-950",
   className = "",
 }) {
+  const [broken, setBroken] = useState(false);
+
   const sizes = {
+    xs: "h-6 w-6 text-xs",
     sm: "h-8 w-8 text-sm",
     md: "h-10 w-10 text-base",
     lg: "h-14 w-14 text-xl",
+    xl: "h-20 w-20 text-2xl",
   };
-  const dotSize = size === "lg" ? "h-3.5 w-3.5" : "h-3 w-3";
+  const dotSize = size === "xl" || size === "lg" ? "h-3.5 w-3.5" : "h-3 w-3";
+  const showImage = url && !broken;
+
   return (
     <div className={`relative inline-flex shrink-0 ${className}`}>
       <div
         className={`${sizes[size]} ${avatarBgClass(
           color,
-        )} rounded-full flex items-center justify-center font-semibold text-white select-none`}
+        )} rounded-full overflow-hidden flex items-center justify-center font-semibold text-white select-none`}
       >
-        {letter}
+        {showImage ? (
+          <img
+            src={url}
+            alt=""
+            onError={() => setBroken(true)}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <span aria-hidden="true">{letter || "?"}</span>
+        )}
       </div>
       {online && (
         <span

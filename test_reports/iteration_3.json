@@ -1,0 +1,37 @@
+{
+  "summary": "Phase 2.5 backend + frontend e2e testing. 19/19 backend pytest cases pass (bulk create with mixed validity, 200-row cap, avatar PNG/animated GIF preserved/text-rejected/oversize-rejected, PATCH avatar_url+bio + bad-url 400, emoji channel name, mentions create per-user notifications + unread/all/read-all, hero ban/mute 403, regression auth/channels/invites/unauth). Frontend Playwright verified the duplicate-panel bug fix (exactly ONE profile-panel-back-btn visible at desktop width, single click closes), bell icon in header (no old profile icon), bell dropdown opens with Unread tab + Mark all, markdown renders bold/italic/code/lists, Shift+Enter inserts newline + auto-grow, body cursor:default, message bubble cursor non-text, admin Users tab Bulk Create button toggles form with live valid/invalid preview table.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/avatars/{id}", "issue": "Backend code sets Cache-Control: public, max-age=86400, but the public preview proxy (Cloudflare) rewrites response to 'no-store, no-cache, must-revalidate' (CF-Cache-Status: DYNAMIC). Origin header is correct; only the externally-served value differs. Not a functional bug, but if CDN-level caching of avatars is desired the deployment proxy config will need to allow it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/phase25_test.py",
+    "/app/test_reports/pytest/phase25_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "MENTION_RE allows tokens like '@.._' (starts with non-alnum). Frontend username validator requires alnum start; consider tightening regex to r'@([A-Za-z0-9][A-Za-z0-9_.]{1,23})' to align producer/consumer rules. Not a security issue today since DB lookup will simply not match.",
+    "POST /users/bulk does atomic-per-row inserts but is NOT a single transaction; if mongo returns DuplicateKey on rare race the row is silently captured under 'db error: ...' reason — fine, but the in-batch dedup uses lowercased usernames while DB unique index is on the original-cased value. Two rows differing only by case will currently both be accepted by the in-batch check and both succeed in mongo (case-sensitive index). Recommend creating a case-insensitive unique index or normalising usernames at insert.",
+    "_process_image_bytes raises 413 only for animated GIFs >512px; static raster images of arbitrary input dimensions are silently downscaled to 256x256 webp — fine, but if a malicious user uploads a 30000x30000 PNG the Pillow decode itself happens before any size check (decompression bomb). Consider adding Image.MAX_IMAGE_PIXELS guard or PIL.ImageFile.LOAD_TRUNCATED_IMAGES = False checks.",
+    "server.py is now 1489 lines; recommend splitting routers (auth / users / channels / notifications / avatars) into separate modules per the >700-line guideline.",
+    "EXTERNAL_AVATAR_URL_RE accepts data:image/* URLs but PATCH /users/{id} caps url length at 4096 chars — typical base64 PNG is much larger, so most data: avatars from frontend will hit 400. Consider raising data:image limit (e.g. 32 KB) or rejecting data: in PATCH and forcing upload route.",
+    "ConnectionManager.send_to_user iterates a snapshot but does not dispose dead sockets on send failure (see broadcast which calls disconnect on failure). Minor leak risk for stale sockets after mention WS push errors."
+  ],
+  "updated_files": [
+    "/app/backend/tests/phase25_test.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Hero / wppq2001..  (admin, seeded)",
+  "seed_data_creation": "Created phase25a_<ts> and phase25b_<ts> normal members + various TEST_bulk/bulkok/dupself rows via bulk endpoint for fixtures. Plus a transient emoji-named channel (deleted at test end).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase 2.5 backend tests live at /app/backend/tests/phase25_test.py — runnable as `python -m pytest backend/tests/phase25_test.py -v`. They generate fresh test usernames per run via timestamp suffix to avoid 409 conflicts. Frontend verified manually with Playwright: data-testid coverage is good (chat-header-bell-btn, profile-panel-back-btn, users-bulk-create-btn, bulk-create-textarea, chat-input-textarea, login-username-input, login-password-input, login-submit-btn, admin-tab-users present). Bell-tab data-testids 'bell-tab-unread'/'bell-tab-all' did NOT match — the dropdown uses text labels 'Unread'/'All'; if main agent wants stricter automation hooks, add testids to BellMenu tab triggers.",
+  "rca of the issue": "No live bugs found. The only flagged finding is that Cloudflare overrides the avatar Cache-Control header on the public preview domain — a deployment-layer behavior, not a backend defect. Verified by inspecting the response headers: backend sets 'public, max-age=86400'; CDN rewrites to no-store. Mitigation (if caching is desired in production): configure CDN page rules / cache rules for /api/avatars/* to honor origin Cache-Control."
+}

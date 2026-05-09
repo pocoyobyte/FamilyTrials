@@ -1,9 +1,11 @@
-import React, { useState } from "react";
-import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { ArrowLeft, Check, Loader2, Upload } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { AVATAR_PALETTE, avatarBgClass } from "@/lib/colors";
 import Avatar from "@/components/chat/Avatar";
+import { api, API_BASE } from "@/lib/api";
+import { toast } from "sonner";
 
 const STATUS_OPTIONS = [
   { value: "online", label: "Online", color: "bg-green-500" },
@@ -19,7 +21,7 @@ export function PanelHeader({ title, onBack }) {
         type="button"
         data-testid="profile-panel-back-btn"
         onClick={onBack}
-        className="rounded-md p-1 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+        className="cursor-pointer rounded-md p-1 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
       >
         <ArrowLeft className="h-4 w-4" />
       </button>
@@ -53,7 +55,7 @@ export function StatusPanel({ user, onBack, onSave }) {
             type="button"
             data-testid={`profile-status-option-${s.value}`}
             onClick={() => setValue(s.value)}
-            className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors ${
+            className={`cursor-pointer flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors ${
               value === s.value
                 ? "bg-neutral-800 text-neutral-50"
                 : "text-neutral-300 hover:bg-neutral-800/60"
@@ -70,7 +72,7 @@ export function StatusPanel({ user, onBack, onSave }) {
           data-testid="profile-status-save-btn"
           onClick={submit}
           disabled={busy}
-          className="h-9 w-full bg-indigo-500 hover:bg-indigo-400"
+          className="cursor-pointer h-9 w-full bg-indigo-500 hover:bg-indigo-400"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
         </Button>
@@ -79,14 +81,17 @@ export function StatusPanel({ user, onBack, onSave }) {
   );
 }
 
-export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
-  // mode: "full" | "avatar" | "username"
+export function EditProfilePanel({ user, onBack, onSave, onAfterAvatarUpload, mode = "full" }) {
   const [username, setUsername] = useState(user?.username || "");
   const [tag, setTag] = useState(user?.tag || "");
   const [letter, setLetter] = useState(user?.avatar_letter || "?");
   const [color, setColor] = useState(user?.avatar_color || "indigo");
+  const [avatarUrl, setAvatarUrl] = useState(user?.avatar_url || "");
+  const [bio, setBio] = useState(user?.bio || "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef(null);
 
   const submit = async () => {
     setError("");
@@ -101,10 +106,13 @@ export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
     }
     if (mode === "full") {
       patch.tag = tag.trim().slice(0, 8);
+      patch.bio = bio;
+      patch.avatar_url = avatarUrl;
     }
     if (mode === "full" || mode === "avatar") {
       patch.avatar_letter = (letter || "?").trim().slice(0, 1).toUpperCase() || "?";
       patch.avatar_color = color;
+      if (mode === "avatar") patch.avatar_url = avatarUrl;
     }
     setBusy(true);
     try {
@@ -117,21 +125,55 @@ export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
     }
   };
 
-  const titles = { full: "Edit Profile", avatar: "Change Avatar", username: "Change Username" };
+  const onFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("File is too large (max 5 MB)");
+      return;
+    }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`${API_BASE}/users/me/avatar`, {
+        method: "POST",
+        credentials: "include",
+        body: fd,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Upload failed (${res.status})`);
+      }
+      const data = await res.json();
+      setAvatarUrl(data.avatar_url || "");
+      toast.success("Avatar uploaded");
+      onAfterAvatarUpload?.();
+    } catch (err) {
+      toast.error(err.message || "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const titles = {
+    full: "Edit Profile",
+    avatar: "Change Avatar",
+    username: "Change Username",
+  };
 
   return (
     <div data-testid="profile-edit-panel" data-mode={mode} className="flex h-full flex-col">
       <PanelHeader title={titles[mode]} onBack={onBack} />
       <div className="flex-1 overflow-y-auto px-4 py-4">
         <div className="mb-4 flex items-center gap-3">
-          <div
-            data-testid="profile-edit-avatar-preview"
-            className={`flex h-14 w-14 items-center justify-center rounded-full text-xl font-semibold text-white ${avatarBgClass(
-              color,
-            )}`}
-          >
-            {(letter || "?").slice(0, 1).toUpperCase()}
-          </div>
+          <Avatar
+            letter={(letter || "?").slice(0, 1).toUpperCase()}
+            color={color}
+            url={avatarUrl}
+            size="lg"
+          />
           <div className="text-sm text-neutral-300">
             <div className="font-semibold text-neutral-50">
               {(mode === "full" || mode === "username" ? username : user?.username) || "—"}
@@ -176,6 +218,55 @@ export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
           <>
             <div className="mb-3">
               <label className="mb-1 block text-xs uppercase tracking-[0.18em] text-neutral-500">
+                Avatar Image
+              </label>
+              <div className="flex flex-col gap-2">
+                <Input
+                  data-testid="profile-edit-avatar-url-input"
+                  value={avatarUrl}
+                  onChange={(e) => setAvatarUrl(e.target.value)}
+                  placeholder="https://… or paste a URL"
+                  className="h-9 border-neutral-800 bg-neutral-950 text-xs text-neutral-50"
+                />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={onFileChange}
+                  data-testid="profile-edit-avatar-file"
+                  className="hidden"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="profile-edit-avatar-upload-btn"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                  className="cursor-pointer h-9 border-neutral-800 bg-neutral-900 text-xs text-neutral-200 hover:bg-neutral-800"
+                >
+                  {uploading ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Upload PNG / JPEG / WEBP / GIF
+                </Button>
+                {avatarUrl && (
+                  <button
+                    type="button"
+                    data-testid="profile-edit-avatar-clear-btn"
+                    onClick={() => setAvatarUrl("")}
+                    className="cursor-pointer self-start text-[11px] text-neutral-500 underline hover:text-neutral-300"
+                  >
+                    remove image (use letter)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="mb-3">
+              <label className="mb-1 block text-xs uppercase tracking-[0.18em] text-neutral-500">
                 Avatar Letter
               </label>
               <Input
@@ -186,7 +277,7 @@ export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
                 className="h-9 border-neutral-800 bg-neutral-950 text-center text-base font-bold text-neutral-50"
               />
             </div>
-            <div>
+            <div className="mb-3">
               <label className="mb-2 block text-xs uppercase tracking-[0.18em] text-neutral-500">
                 Avatar Color
               </label>
@@ -197,7 +288,7 @@ export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
                     type="button"
                     data-testid={`profile-edit-color-${p.name}`}
                     onClick={() => setColor(p.name)}
-                    className={`h-9 w-full rounded-md ring-offset-2 ring-offset-neutral-950 transition ${avatarBgClass(
+                    className={`cursor-pointer h-9 w-full rounded-md ring-offset-2 ring-offset-neutral-950 transition ${avatarBgClass(
                       p.name,
                     )} ${color === p.name ? "ring-2 ring-white" : "hover:scale-105"}`}
                     aria-label={p.name}
@@ -206,6 +297,24 @@ export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
               </div>
             </div>
           </>
+        )}
+
+        {mode === "full" && (
+          <div className="mb-3">
+            <label className="mb-1 flex items-center justify-between text-xs uppercase tracking-[0.18em] text-neutral-500">
+              <span>Bio</span>
+              <span className="text-[10px] text-neutral-600">{bio.length}/280</span>
+            </label>
+            <textarea
+              data-testid="profile-edit-bio-input"
+              value={bio}
+              onChange={(e) => setBio(e.target.value.slice(0, 280))}
+              rows={3}
+              maxLength={280}
+              placeholder="A short bio shown when people click your name…"
+              className="w-full resize-none rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
         )}
 
         {error && (
@@ -222,7 +331,7 @@ export function EditProfilePanel({ user, onBack, onSave, mode = "full" }) {
           data-testid="profile-edit-save-btn"
           onClick={submit}
           disabled={busy}
-          className="h-9 w-full bg-indigo-500 hover:bg-indigo-400"
+          className="cursor-pointer h-9 w-full bg-indigo-500 hover:bg-indigo-400"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
         </Button>

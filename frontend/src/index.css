@@ -62,7 +62,58 @@ code {
     }
     body {
         @apply bg-background text-foreground;
+        /* Default cursor everywhere is the arrow. We turn it into pointer/text
+         * only on truly interactive controls below. This kills the
+         * "text I-beam over the chat surface" anti-feature. */
+        cursor: default;
     }
+
+    button,
+    a,
+    [role="button"],
+    [role="menuitem"],
+    [role="option"],
+    summary,
+    label[for],
+    select {
+        cursor: pointer;
+    }
+    button:disabled,
+    [role="button"][aria-disabled="true"],
+    a[aria-disabled="true"] {
+        cursor: not-allowed;
+    }
+
+    input[type="text"],
+    input[type="search"],
+    input[type="email"],
+    input[type="password"],
+    input[type="url"],
+    input[type="number"],
+    input:not([type]),
+    textarea,
+    [contenteditable="true"] {
+        cursor: text;
+    }
+}
+
+/* Mention pulse animation — used when jumping to a notification */
+@keyframes mention-pulse {
+    0% {
+        background-color: rgba(245, 158, 11, 0.35);
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.4);
+    }
+    60% {
+        background-color: rgba(245, 158, 11, 0.18);
+        box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
+    }
+    100% {
+        background-color: rgba(245, 158, 11, 0);
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+    }
+}
+.animate-mention-pulse {
+    animation: mention-pulse 2s ease-out;
 }
 
 /* Slim scrollbars to fit the dark aesthetic */

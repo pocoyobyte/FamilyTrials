@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
 import os
 import random
+import re
 import secrets
 import string
 import uuid
@@ -31,15 +33,19 @@ from fastapi import (
     Cookie,
     Depends,
     FastAPI,
+    File,
     HTTPException,
     Query,
     Request,
     Response,
+    UploadFile,
     WebSocket,
     WebSocketDisconnect,
     status,
 )
+from fastapi.responses import Response as FastAPIResponse
 from motor.motor_asyncio import AsyncIOMotorClient
+from PIL import Image, ImageSequence
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.cors import CORSMiddleware
 
@@ -164,9 +170,23 @@ def public_user(user: dict) -> dict:
         "role": user["role"],
         "avatar_color": user["avatar_color"],
         "avatar_letter": user["avatar_letter"],
+        "avatar_url": user.get("avatar_url"),
+        "bio": user.get("bio"),
         "status": user.get("status", "online"),
         "is_muted": user.get("is_muted", False),
     }
+
+
+# matches @username tokens in message bodies (alphanumeric + . _, length 2-24)
+MENTION_RE = re.compile(r"@([A-Za-z0-9_.]{2,24})")
+# permitted external avatar URL pattern (or data:image/... up to 4 KB caller-side)
+EXTERNAL_AVATAR_URL_RE = re.compile(
+    r"^(https?://|data:image/(png|jpe?g|gif|webp);)",
+    re.IGNORECASE,
+)
+MAX_AVATAR_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_GIF_DIM = 512
+RASTER_AVATAR_DIM = 256
 
 
 # --------------------------------------------------------------------------- #
@@ -218,6 +238,8 @@ class UserOut(BaseModel):
     role: str
     avatar_color: str
     avatar_letter: str
+    avatar_url: Optional[str] = None
+    bio: Optional[str] = None
     status: str = "online"
     is_muted: bool = False
 
@@ -235,8 +257,10 @@ class MessageOut(BaseModel):
     username_snapshot: str
     avatar_color_snapshot: str
     avatar_letter_snapshot: str
+    avatar_url_snapshot: Optional[str] = None
     text: str
     created_at: str
+    mentioned_user_ids: list[str] = []
 
 
 class InviteOut(BaseModel):
@@ -284,6 +308,8 @@ class UserPatch(BaseModel):
     tag: Optional[str] = None
     avatar_color: Optional[str] = None
     avatar_letter: Optional[str] = None
+    avatar_url: Optional[str] = None
+    bio: Optional[str] = None
     status: Optional[str] = None
     role: Optional[str] = None
     is_banned: Optional[bool] = None
@@ -303,10 +329,11 @@ class ChannelCreate(BaseModel):
     @classmethod
     def _name(cls, v: str) -> str:
         v = v.strip()
-        if len(v) < 1 or len(v) > 32:
-            raise ValueError("name must be 1-32 chars")
-        if not all(c.isalnum() or c in "._-" for c in v):
-            raise ValueError("name can only contain letters, digits, . _ -")
+        if len(v) < 1 or len(v) > 64:
+            raise ValueError("name must be 1-64 chars")
+        # reject control chars only — emoji, unicode letters, spaces are allowed
+        if any(ord(c) < 0x20 for c in v):
+            raise ValueError("name cannot contain control characters")
         return v
 
 
@@ -414,6 +441,16 @@ class ConnectionManager:
             except Exception:
                 pass
         # The WS handler's `finally` block calls disconnect() and broadcasts presence_leave.
+
+    async def send_to_user(self, user_id: str, payload: dict) -> None:
+        """Send a payload only to the specified user's sockets (any tabs)."""
+        async with self._lock:
+            sockets = list(self._sockets.get(user_id, set()))
+        for ws in sockets:
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                pass
 
 
 manager = ConnectionManager()
@@ -545,18 +582,53 @@ async def channel_messages(channel_id: str, _: dict = Depends(get_current_user))
 
 
 async def _store_and_broadcast_message(channel: dict, user: dict, text: str) -> dict:
+    msg_id = str(uuid.uuid4())
+    # parse @mentions and resolve to existing users (case-insensitive)
+    mention_names = set(MENTION_RE.findall(text))
+    mentioned_user_ids: list[str] = []
+    if mention_names:
+        regex_or = [re.escape(n) for n in mention_names]
+        pattern = "^(" + "|".join(regex_or) + ")$"
+        async for u in db.users.find(
+            {"username": {"$regex": pattern, "$options": "i"}},
+            {"_id": 0, "id": 1},
+        ):
+            if u["id"] != user["id"]:
+                mentioned_user_ids.append(u["id"])
+
     msg = {
-        "id": str(uuid.uuid4()),
+        "id": msg_id,
         "channel_id": channel["id"],
         "user_id": user["id"],
         "username_snapshot": user["username"],
         "avatar_color_snapshot": user["avatar_color"],
         "avatar_letter_snapshot": user["avatar_letter"],
+        "avatar_url_snapshot": user.get("avatar_url"),
         "text": text,
         "created_at": now_utc().isoformat(),
+        "mentioned_user_ids": mentioned_user_ids,
     }
     await db.messages.insert_one(msg.copy())
     await manager.broadcast({"type": "message", "message": msg})
+
+    for uid in mentioned_user_ids:
+        notif = {
+            "id": str(uuid.uuid4()),
+            "user_id": uid,
+            "from_user_id": user["id"],
+            "from_username": user["username"],
+            "from_avatar_color": user["avatar_color"],
+            "from_avatar_letter": user["avatar_letter"],
+            "from_avatar_url": user.get("avatar_url"),
+            "channel_id": channel["id"],
+            "channel_name": channel["name"],
+            "message_id": msg_id,
+            "preview": text[:140],
+            "read": False,
+            "created_at": now_utc().isoformat(),
+        }
+        await db.notifications.insert_one(notif.copy())
+        await manager.send_to_user(uid, {"type": "mention", "notification": notif})
     return msg
 
 
@@ -605,6 +677,8 @@ def _user_full(u: dict, online_ids: set[str]) -> dict:
         "role": u["role"],
         "avatar_color": u["avatar_color"],
         "avatar_letter": u["avatar_letter"],
+        "avatar_url": u.get("avatar_url"),
+        "bio": u.get("bio"),
         "status": u.get("status", "online"),
         "is_banned": bool(u.get("is_banned", False)),
         "is_muted": bool(u.get("is_muted", False)),
@@ -703,6 +777,24 @@ def _validate_patch_for_actor(target: dict, patch: dict, actor: dict) -> dict:
         out["avatar_letter"] = (out["avatar_letter"] or "?").strip()[:1].upper() or "?"
     if "tag" in out:
         out["tag"] = (out["tag"] or "").strip()[:8]
+    if "bio" in out:
+        bio = (out["bio"] or "").strip()
+        if len(bio) > 280:
+            raise HTTPException(status_code=400, detail="bio must be <= 280 chars")
+        out["bio"] = bio or None
+    if "avatar_url" in out:
+        url = (out["avatar_url"] or "").strip()
+        if not url:
+            out["avatar_url"] = None
+        else:
+            if len(url) > 4096:
+                raise HTTPException(status_code=400, detail="avatar_url too long")
+            if not EXTERNAL_AVATAR_URL_RE.match(url):
+                raise HTTPException(
+                    status_code=400,
+                    detail="avatar_url must be http(s):// or data:image/...",
+                )
+            out["avatar_url"] = url
     return out
 
 
@@ -759,7 +851,7 @@ async def _apply_patch(target: dict, patch_clean: dict) -> dict:
                 "status": fresh.get("status", "online"),
             }
         )
-    if any(k in update for k in ("username", "tag", "avatar_color", "avatar_letter", "role")):
+    if any(k in update for k in ("username", "tag", "avatar_color", "avatar_letter", "avatar_url", "bio", "role")):
         await manager.broadcast({"type": "profile_update", "user": public_user(fresh)})
     return fresh
 
@@ -855,9 +947,7 @@ async def patch_channel(
         if channel["name"] == "Main":
             raise HTTPException(status_code=400, detail="Cannot rename Main")
         new_name = payload.name.strip()
-        if not (1 <= len(new_name) <= 32) or not all(
-            c.isalnum() or c in "._-" for c in new_name
-        ):
+        if not (1 <= len(new_name) <= 64) or any(ord(c) < 0x20 for c in new_name):
             raise HTTPException(status_code=400, detail="Invalid channel name")
         clash = await db.channels.find_one({"name": new_name}, {"_id": 0})
         if clash:
@@ -960,6 +1050,247 @@ async def revoke_invite(code: str, _: dict = Depends(require_admin)):
         raise HTTPException(status_code=400, detail="Invite already used")
     await db.invite_codes.update_one({"code": code}, {"$set": {"revoked": True}})
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------- #
+# Avatars — upload + serve
+# --------------------------------------------------------------------------- #
+
+
+def _process_image_bytes(data: bytes, content_type: str) -> tuple[bytes, str]:
+    """Return processed (bytes, content_type). Raises HTTPException on bad input."""
+    img = Image.open(io.BytesIO(data))
+    fmt = (img.format or "").upper()
+    is_gif = fmt == "GIF" and getattr(img, "is_animated", False)
+
+    if is_gif:
+        if img.size[0] > MAX_GIF_DIM or img.size[1] > MAX_GIF_DIM:
+            raise HTTPException(
+                status_code=413,
+                detail=f"animated GIF too large (max {MAX_GIF_DIM}x{MAX_GIF_DIM})",
+            )
+        # GIF: keep as-is (Pillow can re-save preserving frames)
+        out = io.BytesIO()
+        img.save(out, format="GIF", save_all=True, optimize=True, disposal=2)
+        return out.getvalue(), "image/gif"
+
+    # static raster — center-crop to square then resize to 256x256, save as webp
+    img = img.convert("RGBA") if img.mode in ("P", "LA", "RGBA") else img.convert("RGB")
+    w, h = img.size
+    side = min(w, h)
+    left = (w - side) // 2
+    top = (h - side) // 2
+    img = img.crop((left, top, left + side, top + side))
+    img = img.resize((RASTER_AVATAR_DIM, RASTER_AVATAR_DIM), Image.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, format="WEBP", quality=88, method=6)
+    return out.getvalue(), "image/webp"
+
+
+@api_router.post("/users/me/avatar", response_model=UserOut)
+async def upload_avatar(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+):
+    allowed = {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
+    if (file.content_type or "").lower() not in allowed:
+        raise HTTPException(
+            status_code=415,
+            detail="Only PNG, JPEG, WEBP, or GIF images are accepted.",
+        )
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    if len(data) > MAX_AVATAR_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image too large (max {MAX_AVATAR_BYTES // (1024 * 1024)} MB).",
+        )
+    try:
+        processed, ctype = _process_image_bytes(data, file.content_type or "")
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not decode image: {exc}")
+
+    digest = hashlib.sha256(processed).hexdigest()[:16]
+    await db.avatar_blobs.update_one(
+        {"user_id": current_user["id"]},
+        {
+            "$set": {
+                "user_id": current_user["id"],
+                "data": processed,
+                "content_type": ctype,
+                "digest": digest,
+                "updated_at": now_utc().isoformat(),
+            }
+        },
+        upsert=True,
+    )
+    avatar_url = f"/api/avatars/{current_user['id']}?v={digest}"
+    await db.users.update_one(
+        {"id": current_user["id"]}, {"$set": {"avatar_url": avatar_url}}
+    )
+    fresh = await db.users.find_one({"id": current_user["id"]}, {"_id": 0})
+    await manager.broadcast({"type": "profile_update", "user": public_user(fresh)})
+    return UserOut(**public_user(fresh))
+
+
+@app.get("/api/avatars/{user_id}")
+async def serve_avatar(user_id: str):
+    blob = await db.avatar_blobs.find_one({"user_id": user_id}, {"_id": 0})
+    if not blob:
+        raise HTTPException(status_code=404, detail="Not found")
+    return FastAPIResponse(
+        content=blob["data"],
+        media_type=blob.get("content_type", "image/webp"),
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Bulk user create (admin)
+# --------------------------------------------------------------------------- #
+
+
+class BulkUserItem(BaseModel):
+    username: str
+    password: str
+    avatar_url: Optional[str] = None
+    bio: Optional[str] = None
+
+
+class BulkUsersIn(BaseModel):
+    users: list[BulkUserItem]
+
+
+@api_router.post("/users/bulk")
+async def bulk_create_users(
+    body: BulkUsersIn, _: dict = Depends(require_admin)
+):
+    created: list[dict] = []
+    errors: list[dict] = []
+    if not body.users:
+        return {"created": [], "errors": []}
+    if len(body.users) > 200:
+        raise HTTPException(status_code=400, detail="Bulk batch limited to 200 rows")
+
+    # cache existing usernames once
+    existing = set()
+    async for u in db.users.find({}, {"_id": 0, "username": 1}):
+        existing.add(u["username"].lower())
+
+    # also catch duplicates within the same batch
+    seen: set[str] = set()
+
+    for idx, item in enumerate(body.users):
+        uname_raw = (item.username or "").strip()
+        if (
+            len(uname_raw) < 2
+            or len(uname_raw) > 24
+            or not all(c.isalnum() or c in "._-" for c in uname_raw)
+        ):
+            errors.append(
+                {"index": idx, "username": uname_raw, "reason": "invalid username"}
+            )
+            continue
+        if uname_raw.lower() in existing or uname_raw.lower() in seen:
+            errors.append(
+                {"index": idx, "username": uname_raw, "reason": "duplicate"}
+            )
+            continue
+        if not item.password or len(item.password) < 6:
+            errors.append(
+                {"index": idx, "username": uname_raw, "reason": "password too short"}
+            )
+            continue
+        avatar_url = (item.avatar_url or "").strip() or None
+        if avatar_url:
+            if len(avatar_url) > 4096 or not EXTERNAL_AVATAR_URL_RE.match(avatar_url):
+                errors.append(
+                    {"index": idx, "username": uname_raw, "reason": "bad avatar_url"}
+                )
+                continue
+        bio = (item.bio or "").strip() or None
+        if bio and len(bio) > 280:
+            errors.append(
+                {"index": idx, "username": uname_raw, "reason": "bio > 280 chars"}
+            )
+            continue
+        user_doc = {
+            "id": str(uuid.uuid4()),
+            "username": uname_raw,
+            "password_hash": hash_password(item.password),
+            "role": "member",
+            "tag": generate_tag(),
+            "avatar_color": avatar_color_for(uname_raw),
+            "avatar_letter": avatar_letter_for(uname_raw),
+            "avatar_url": avatar_url,
+            "bio": bio,
+            "status": "online",
+            "is_banned": False,
+            "is_muted": False,
+            "created_at": now_utc().isoformat(),
+        }
+        try:
+            await db.users.insert_one(user_doc)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(
+                {"index": idx, "username": uname_raw, "reason": f"db error: {exc}"}
+            )
+            continue
+        seen.add(uname_raw.lower())
+        await manager.broadcast({"type": "user_created", "user": public_user(user_doc)})
+        created.append(_user_full(user_doc, set()))
+
+    return {"created": created, "errors": errors}
+
+
+# --------------------------------------------------------------------------- #
+# Notifications (mentions)
+# --------------------------------------------------------------------------- #
+
+
+@api_router.get("/notifications")
+async def list_notifications(
+    unread: Optional[bool] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    current_user: dict = Depends(get_current_user),
+):
+    query: dict = {"user_id": current_user["id"]}
+    if unread is True:
+        query["read"] = False
+    rows = (
+        await db.notifications.find(query, {"_id": 0})
+        .sort("created_at", -1)
+        .to_list(limit)
+    )
+    unread_count = await db.notifications.count_documents(
+        {"user_id": current_user["id"], "read": False}
+    )
+    return {"items": rows, "unread_count": unread_count}
+
+
+@api_router.post("/notifications/{notif_id}/read")
+async def mark_notif_read(
+    notif_id: str, current_user: dict = Depends(get_current_user)
+):
+    res = await db.notifications.update_one(
+        {"id": notif_id, "user_id": current_user["id"]},
+        {"$set": {"read": True}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return {"ok": True}
+
+
+@api_router.post("/notifications/read-all")
+async def mark_all_notifs_read(current_user: dict = Depends(get_current_user)):
+    res = await db.notifications.update_many(
+        {"user_id": current_user["id"], "read": False},
+        {"$set": {"read": True}},
+    )
+    return {"ok": True, "updated": res.modified_count}
 
 
 # --------------------------------------------------------------------------- #
@@ -1114,6 +1445,10 @@ async def on_startup() -> None:
     await db.invite_codes.create_index("code", unique=True)
     await db.channels.create_index("name", unique=True)
     await db.messages.create_index([("channel_id", 1), ("created_at", -1)])
+    await db.messages.create_index("mentioned_user_ids")
+    await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+    await db.notifications.create_index("id", unique=True)
+    await db.avatar_blobs.create_index("user_id", unique=True)
     await seed_admin()
     await seed_main_channel()
 

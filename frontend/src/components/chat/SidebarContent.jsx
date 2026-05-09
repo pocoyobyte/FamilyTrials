@@ -10,6 +10,7 @@ import {
   Shield,
 } from "lucide-react";
 import Avatar from "@/components/chat/Avatar";
+import UserPopover from "@/components/chat/UserPopover";
 
 const STATUS_DOTS = {
   online: "bg-green-500",
@@ -24,7 +25,7 @@ function ProfileAction({ icon: Icon, label, onClick, danger = false, accent = fa
       type="button"
       data-testid={testid}
       onClick={onClick}
-      className={`flex w-full items-center gap-3 rounded-md px-2 py-2 text-sm transition-colors ${
+      className={`cursor-pointer flex w-full items-center gap-3 rounded-md px-2 py-2 text-sm transition-colors ${
         danger
           ? "text-red-500 hover:bg-red-500/10 hover:text-red-400"
           : accent
@@ -69,25 +70,32 @@ export default function SidebarContent({
             key={u.id}
             data-testid="chat-sidebar-online-user"
             data-username={u.username}
-            className="flex items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-neutral-800/60"
           >
-            <Avatar
-              letter={u.avatar_letter}
-              color={u.avatar_color}
-              size="sm"
-              online
-              ringClass="ring-neutral-950"
-            />
-            <span className="truncate text-sm text-neutral-200">{u.username}</span>
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${STATUS_DOTS[u.status] || "bg-green-500"}`}
-              title={u.status}
-            />
-            {u.role === "admin" && (
-              <span className="ml-auto rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-                admin
-              </span>
-            )}
+            <UserPopover user={u}>
+              <button
+                type="button"
+                className="cursor-pointer flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-neutral-800/60"
+              >
+                <Avatar
+                  letter={u.avatar_letter}
+                  color={u.avatar_color}
+                  url={u.avatar_url}
+                  size="sm"
+                  online
+                  ringClass="ring-neutral-950"
+                />
+                <span className="truncate text-sm text-neutral-200">{u.username}</span>
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${STATUS_DOTS[u.status] || "bg-green-500"}`}
+                  title={u.status}
+                />
+                {u.role === "admin" && (
+                  <span className="ml-auto rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                    admin
+                  </span>
+                )}
+              </button>
+            </UserPopover>
           </li>
         ))}
       </ul>
@@ -104,6 +112,7 @@ export default function SidebarContent({
             <Avatar
               letter={currentUser.avatar_letter}
               color={currentUser.avatar_color}
+              url={currentUser.avatar_url}
               size="md"
             />
             <div className="min-w-0 flex-1">
@@ -125,7 +134,7 @@ export default function SidebarContent({
               data-testid="profile-edit-btn"
               aria-label="edit profile"
               onClick={() => onPanel?.("edit-full")}
-              className="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+              className="cursor-pointer rounded-md p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
             >
               <Pencil className="h-4 w-4" />
             </button>
