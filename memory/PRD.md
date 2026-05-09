@@ -22,6 +22,74 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
 ## Phase 4 — final polish & ship (2026-05-09) — verified
 
+## Discord Ghost Mirror — Milestone B: Backend Port (2026-05-09) — verified
+
+The standalone Discord Ghost Mirror has been ported into FamilyTrials as a
+new `mirror/` package under `/app/backend/`. Read-only, selfbot-driven
+(`discord.py-self`). Owner has accepted Discord ToS risk; no UI disclaimers.
+
+### Files
+- `mirror/__init__.py` — `register(...)` factory wires routers + lifespan hooks
+- `mirror/context.py` — late-bound FT-deps holder (db, ws_manager, require_admin, MessageAttachment, etc.)
+- `mirror/client.py` — `DiscordClientManager` (singleton; gateway as background asyncio task)
+- `mirror/crypto.py` — Fernet token encryption (`TOKEN_ENCRYPTION_KEY` auto-bootstrapped to `.env`)
+- `mirror/attachments.py` — HEAD-validation + Tenor/Giphy embed extraction + `display_as_gif` heuristic
+- `mirror/pipeline.py` — sanitize → mention transform → ghost resolve → reply build → FT-shaped doc → broadcast
+- `mirror/routes_token.py` `routes_lookup.py` `routes_ghosts.py` `routes_subs.py` `routes_settings.py` `routes_admin.py`
+
+### Routes (17 new under `/api/discord/*`, every one gated by `require_admin`)
+- Token: `POST/GET-status/DELETE /token`
+- Lookup: `GET /guilds`, `/guilds/{id}/channels`, `/guilds/{id}/members`, `/users/{id}`
+- Ghosts: full CRUD + `/import` + `/clear`
+- Channel-link: `POST /channels/link`, `/unlink`, `GET /channels/links`, `POST /channels/create-from-discord`
+- Backfill: `POST /channels/{ft_channel_id}/backfill?limit=N`
+- Settings: `GET/PATCH /settings` (auto_create_ghosts toggle)
+- Admin: `POST /admin/resolve-stale-mentions`
+
+### Server.py wiring (3 minimal edits, no rewrites)
+- `MessageAttachment._url` validator relaxed to also allow Discord/Tenor/Giphy/Imgur CDNs
+- `on_startup` calls `mirror.startup_hook()` (after seed_admin + seed_main_channel)
+- `on_shutdown` calls `mirror.shutdown_hook()`
+- `mirror.register(api_router, db=db, ws_manager=manager, require_admin=require_admin, MessageAttachment=MessageAttachment, avatar_color_for=avatar_color_for, avatar_letter_for=avatar_letter_for, now_utc=now_utc)` before `app.include_router(api_router)`
+
+### Schema decisions (no namespace collisions)
+- Discord ghosts → `db.mirror_ghosts` (NOT `db.users`/`db.ghosts`)
+- Mirror settings → `db.mirror_settings` single doc
+- Token → `db.discord_token` single doc, encrypted
+- Subscriptions → dropped `db.channel_subs`; replaced with nullable `discord_channel_id` field on FT's `db.channels`
+- Messages → reuse FT's `db.messages` with new sparse fields:
+  - `discord_message_id` (sparse-unique), `discord_user_id`, `discord_guild_id`, `discord_channel_id`
+  - `mentions[{discord_user_id, ghost_id}]`, `attachments_extra[]`
+  - `is_mirror: true`, `deleted: false`, `edited_at`
+  - `attachment` (FT PR#1 single-image slot, populated for first image-like Discord attachment)
+  - `reply_to` extended with `discord_message_id`, `discord_user_id`, `attachment_thumb_url`
+
+### Indexes (created at startup)
+- `db.mirror_ghosts.discord_user_id` UNIQUE
+- `db.mirror_ghosts.source_guild_id`
+- `db.channels.discord_channel_id` UNIQUE+SPARSE
+- `db.messages.discord_message_id` UNIQUE+SPARSE
+
+### Broadcast strategy
+- Mirror create → `manager.broadcast({"type": "message", "message": doc})` — same FT-native frame; FT FE dedupes by `id`.
+- Mirror edit → re-broadcast `"message"`; FT FE silently dedupes (correct for M-B since FT FE has no edit handler yet; M-C will add one).
+- Mirror delete → persist `deleted:true`, no broadcast (M-C will introduce a delete frame).
+
+### Acceptance verification (live, 2026-05-09)
+- Hero login → cookie auth → 17 `/api/discord/*` routes live in openapi
+- POST /api/discord/token (test token) → connected as `alyssalolita` (id 1361392272612130997)
+- 9 guilds returned, target guild 828746399255887904 present
+- 106 text channels, target 832041948181168195 (🎇┃main-chat) present
+- create-from-discord → FT channel `egw-mirror` created and linked
+- backfill?limit=30 → 29 messages persisted (1 filtered as bot/cmd/empty)
+- FT-native `/api/channels/{ft_id}/messages` returns mirrored docs blended in chronological order
+- Live gateway path: 31 docs after backfill → 46 docs after restart, fully transparent (no manual re-link, no manual reconnect)
+- Reply chain verified: parent author resolved through gateway, excerpt + thumbnail + extended fields populated
+
+### Frontend status
+Untouched. FT's existing chat UI renders mirrored messages' text + username_snapshot + avatars correctly. `attachments_extra`, mention placeholders, and `display_as_gif` will render after Milestone C.
+
+
 ### A. Admin impersonation audit log
 - Backend: `GET /api/admin/audit/impersonations` (admin-only) with filters
   `sender_id`, `posted_as_id`, `channel_id`, `q` (substring), `since`,

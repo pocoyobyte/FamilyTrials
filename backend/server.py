@@ -282,9 +282,31 @@ class MessageAttachment(BaseModel):
     @field_validator("url")
     @classmethod
     def _url(cls, v: str) -> str:
-        if not v.startswith("/api/message-media/"):
-            raise ValueError("attachment must come from /api/message-media")
-        return v
+        # Native FT internal-uploads.
+        if v.startswith("/api/message-media/"):
+            return v
+        # Discord-mirror sources: Discord CDNs and known third-party media
+        # hosts that Discord proxies (Tenor, Giphy, Imgur). All HTTPS.
+        _ALLOWED_PREFIXES = (
+            "https://media.discordapp.net/",
+            "https://cdn.discordapp.com/",
+            "https://images-ext-1.discordapp.net/",
+            "https://images-ext-2.discordapp.net/",
+            "https://media.tenor.com/",
+            "https://c.tenor.com/",
+            "https://media.giphy.com/",
+            "https://media0.giphy.com/",
+            "https://media1.giphy.com/",
+            "https://media2.giphy.com/",
+            "https://media3.giphy.com/",
+            "https://media4.giphy.com/",
+            "https://i.imgur.com/",
+        )
+        if any(v.startswith(p) for p in _ALLOWED_PREFIXES):
+            return v
+        raise ValueError(
+            "attachment must come from /api/message-media or an allowed external CDN"
+        )
 
     @field_validator("content_type")
     @classmethod
@@ -2672,16 +2694,36 @@ async def on_startup() -> None:
     await db.message_blobs.create_index("id", unique=True)
     await seed_admin()
     await seed_main_channel()
+    # Discord mirror: ensure indexes, rehydrate channel-link cache,
+    # and auto-connect the gateway if a stored token exists.
+    await mirror.startup_hook()
 
 
 @app.on_event("shutdown")
 async def on_shutdown() -> None:
+    await mirror.shutdown_hook()
     client.close()
 
 
 # --------------------------------------------------------------------------- #
 # Wire up & CORS
 # --------------------------------------------------------------------------- #
+
+# --------------------------------------------------------------------------- #
+# Discord Ghost Mirror — admin-only routes under /api/discord/*
+# --------------------------------------------------------------------------- #
+import mirror  # noqa: E402  (after FT models exist)
+
+mirror.register(
+    api_router,
+    db=db,
+    ws_manager=manager,
+    require_admin=require_admin,
+    MessageAttachment=MessageAttachment,
+    avatar_color_for=avatar_color_for,
+    avatar_letter_for=avatar_letter_for,
+    now_utc=now_utc,
+)
 
 app.include_router(api_router)
 
