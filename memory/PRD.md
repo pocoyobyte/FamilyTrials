@@ -22,6 +22,50 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
 ## Phase 4 — final polish & ship (2026-05-09) — verified
 
+## Discord Ghost Mirror — Milestone C: Frontend Port (2026-05-09) — verified
+
+Frontend surface for the Discord mirror, plus operational health endpoint
+and live-relabeling WS frames. NO restyle (per brief — that's M-D).
+
+### Backend additions (5 small additive edits, 1 new module)
+- `mirror/pipeline.py` — added `drop_counters` dict (bot/command/empty/head_failed); `broadcast_ghost_upsert(ghost)`, `_ghost_summary_for_wire(g)`, `hydrate_mention_ghosts(db, doc)`, `hydrate_mirror_messages(db, rows)`. `_broadcast_message(doc, frame_type=...)` now hydrates `mention_ghosts` onto the wire payload and supports `mirror_message_update`. New `_broadcast_message_delete(doc)`. ghost_upsert wired into `resolve_or_create_ghost` (auto-create), `routes_ghosts.import_ghosts` (manual import), `routes_ghosts.patch_ghost` (rename), `routes_admin.resolve_stale_mentions` (each resolved).
+- `mirror/routes_health.py` — NEW. `GET /api/discord/health` returns gateway/links/ghosts/drops/server_time. Registered in `mirror.__init__.register`.
+- `server.py` — `MessageOut` and `MessageReplyPreview` extended with optional mirror fields (`mentions`, `attachments_extra`, `mention_ghosts`, `discord_*_id`, `is_mirror`, `deleted`, `edited_at`, `attachment_thumb_url`). `channel_messages` and `search_channel_messages` endpoints call `mirror.pipeline.hydrate_mirror_messages(db, rows)` after `_hydrate_reply_previews(rows)` — additive, no-op for native rows.
+
+### Frontend additions (7 new files, 5 surgical edits)
+- `components/admin/DiscordTab.jsx` — entry; 4 sub-tabs (Token / Channel Links / Mirror Ghosts / Settings)
+- `components/admin/discord/HealthBar.jsx` — sticky 4-cell strip; 10s poll of /api/discord/health
+- `components/admin/discord/TokenPanel.jsx` — set / status / disconnect; password-style input; sonner toasts
+- `components/admin/discord/LinksPanel.jsx` — left FT-channel list + right detail + create-from-discord dialog + backfill button
+- `components/admin/discord/GhostsPanel.jsx` — table with inline blur-to-save nickname_override, import dialog, clear/resolve-stale
+- `components/admin/discord/SettingsPanel.jsx` — auto_create_ghosts toggle
+- `components/chat/MirrorAttachments.jsx` — multi-tile renderer with display_as_gif + 3-stage fallback (video → img → unavailable)
+- `pages/Admin.jsx` — added 7th tab id=`discord` + DiscordTab import (Cable icon)
+- `components/chat/MessageBody.jsx` — full rewrite: `MIRROR_PLACEHOLDER_RE` (`/@@MENTION_(\d+)@@/g`) processed BEFORE native `@username` regex; resolves via `mirrorLookup`; renders `[data-testid="chat-mirror-mention-pill"]` (indigo styling, distinct from FT-native blue/yellow)
+- `components/chat/Message.jsx` — full rewrite: live ghost re-resolve via `mirrorLookup` for both author + reply-quote labels; `<MirrorAttachments>` after `<MessageMedia>`; reply preview shows 24×24 thumb when `attachment_thumb_url`; soft-delete renders `[message deleted]`; `data-mirror`/`data-deleted` attributes
+- `components/chat/MessageList.jsx` — added `mirrorLookup` prop pass-through
+- `pages/Chat.jsx` — added `mirrorGhosts` cache state + `ingestMirrorGhosts` + `mirrorLookup`; **`fetchedChannelsRef` separates fetch-completion from cache** (fixes the regression where WS-seeded cache inhibited historical fetch); WS handlers for `mirror_message_update` (replace by id) / `mirror_message_delete` (mark deleted) / `ghost_upsert` (cache update → React re-renders all visible mention placeholders + reply quotes live)
+
+### Iteration 9 → 10 fix-up
+- Channel-switch was rendering only 5-8 messages: the old `if (messagesByChannel[ch]) return` guard tripped because WS arrivals had already seeded the cache before the user switched in. Fixed via `fetchedChannelsRef = useRef(new Set())` decoupling fetch-completion from cache, and using `mergeMessagesIntoChannel` for dedupe-merge with WS rows.
+- 415s on Mirror Ghosts: misattribution. Backend curl tests confirm PATCH always returns 200 with proper Content-Type. The single console 415 is Discord's CDN refusing an animated gif avatar at size=1024 — external. Defensive `{}` body added to `clearGhosts.api.post(url, {})`.
+
+### Acceptance verification (live, iteration_10)
+- T1 channel-switch via dropdown: 55 messages, 41 reply previews, 1 attachments_extra (Tenor MP4 tile), 0 `@@MENTION_` leaks, 1 fetch call ✓
+- T2 back-and-forth: 57 preserved, 0 re-fetch ✓
+- T3 fresh load → direct: 53 messages, 36 replies, 1 fetch ✓
+- T4 inline edit: PATCH 200 both directions, "Saved." toast both, 0 4xx ✓
+- mirror_message_delete: 5 deleted mirror messages in DB; FE renders `[message deleted]` placeholder when in view ✓
+- HealthBar: gateway connected, 1 link, 100+ ghosts, drop counters running (bot/command/empty correctly bucketed)
+
+### Backend Discord state at end of M-C
+- Gateway: connected as alyssalolita
+- Links: 1 (egw-mirror ↔ #🎇┃main-chat in E-Girl World)
+- Mirror ghosts: 100+ (all auto-created)
+- Mirror messages in egw-mirror: 860 (29 with attachments_extra, 643 with reply_to, 5 deleted)
+- Drop counters running cleanly (no head_failed in normal operation)
+
+
 ## Discord Ghost Mirror — Milestone B: Backend Port (2026-05-09) — verified
 
 The standalone Discord Ghost Mirror has been ported into FamilyTrials as a
