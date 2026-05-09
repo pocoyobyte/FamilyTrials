@@ -360,10 +360,11 @@ export default function Chat() {
           break;
         case "user_banned":
           if (user?.id === data.user_id) {
-            // Force the banned user to the dedicated /banned page — clears
-            // the chat UI immediately and gives them no way back into the
-            // app aside from logout.
-            logout().finally(() => navigate("/banned", { replace: true }));
+            // Force the banned user to /banned with a hard navigation so
+            // we win the race against `setUser(null)` triggering
+            // ProtectedRoute → Navigate("/"). The Banned page itself fires
+            // a defensive /auth/logout on mount to clear the cookie.
+            window.location.replace("/banned");
           } else {
             setOnlineUsers((prev) => prev.filter((u) => u.id !== data.user_id));
           }
@@ -670,8 +671,7 @@ export default function Chat() {
   const isReadonly = !!activeChannel?.is_readonly && !isAdmin;
 
   let readonlyMessage = null;
-  if (isMuted) readonlyMessage = "you are muted";
-  else if (isReadonly) readonlyMessage = "this channel is read-only";
+  if (isReadonly) readonlyMessage = "this channel is read-only";
 
   const renderSidebarBody = () =>
     panel ? (

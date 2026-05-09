@@ -80,7 +80,7 @@ export default function Admin() {
 
       <nav
         data-testid="admin-tabs"
-        className="flex gap-1 border-b border-neutral-800 bg-neutral-950 px-2 sm:px-4"
+        className="flex gap-1 overflow-x-auto border-b border-neutral-800 bg-neutral-950 px-2 sm:px-4"
       >
         {TABS.map((t) => {
           const Icon = t.icon;
@@ -107,7 +107,7 @@ export default function Admin() {
         })}
       </nav>
 
-      <main className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+      <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 sm:px-6">
         {tab === "users" && <UsersTab />}
         {tab === "channels" && <ChannelsTab />}
         {tab === "invites" && <InvitesTab />}

@@ -20,7 +20,99 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 1 — auth + seeded admin + Main channel + WS chat (2026-05-09)
 ### Phase 2 — admin panel + channel CRUD + invite mgmt + member self-edit (2026-05-09)
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
-## Phase 3 follow-up — audience-aware snapshot + null-clear (2026-05-09) — verified
+## Phase 4 — final polish & ship (2026-05-09) — verified
+
+### A. Admin impersonation audit log
+- Backend: `GET /api/admin/audit/impersonations` (admin-only) with filters
+  `sender_id`, `posted_as_id`, `channel_id`, `q` (substring), `since`,
+  `until`, paginated (50/page, max 200). Each row joins admin sender,
+  posted-as user (with `is_ghost`), and channel info — UI renders without
+  follow-up calls.
+- Frontend: new `Audit` admin tab with all filter controls, debounced
+  search, paginated table, "Jump to message" wired through
+  `/chat?channel=<id>&jump=<msg_id>` → Chat.jsx switches channel + scrolls.
+
+### B. Ban / Mute end-to-end UX
+- New `/banned` route + `Banned.jsx` full-screen card (data-testid=banned-page).
+  Defensive `/auth/logout` on mount.
+- WS `user_banned` handler in Chat.jsx now uses
+  `window.location.replace('/banned')` to win the race against
+  `setUser(null)` triggering ProtectedRoute to "/". Verified via
+  multi-browser flow: ban → member URL flips to `/banned` within ~2s.
+- New axios response interceptor (`installAxiosErrorInterceptor`):
+  any 403 with `detail` containing "ban" force-redirects to `/banned`,
+  any 5xx / network failure surfaces a generic toast.
+- Muted state UX: composer keeps the same shape (no layout jump). When
+  `is_muted`, textarea is disabled with placeholder
+  `"You are muted in this server."` and send button is disabled. Verified
+  via multi-browser: disabled=True, placeholder matches; unmute reverts
+  to `"Type a message..."` with no refresh.
+
+### C. Mobile responsive sweep
+- `/admin` nav is now `overflow-x-auto` (6 tabs scroll horizontally on
+  narrow viewports). Main container is `min-w-0 overflow-x-hidden` so the
+  internal table's `overflow-x-auto` actually contains overflow instead of
+  forcing the page wide.
+- `/chat` at 375px has `body_width === window_width` (no horizontal
+  overflow), IdentityPicker collapses to icon-only, mobile drawer reaches
+  the sidebar.
+
+### D. Visual polish
+- `Avatar` onError fallback: image errors silently fall back to the
+  colored letter circle. Added a `useEffect` that resets the `broken`
+  flag whenever `url` changes so a fresh upload after a previous broken
+  image renders correctly.
+- Error toasts wired centrally through axios interceptor.
+- Loading + busy states already present on async actions
+  (avatar upload, bulk create, ghost generate, settings save) via the
+  existing `setBusy` patterns; the new `AdminAvatarUploader` swaps its
+  icon to a `Loader2` spinner during upload.
+
+### E. Quality-of-life additions
+- `IdentityPicker` recents persisted in `sessionStorage`
+  (`invitechat:typeas:recent`); refresh keeps the order, tab close clears.
+- Brand label "InviteChat" (`data-testid=chat-header-brand`) sits subtly
+  in the top-left of the chat header on `sm+`, hidden on mobile.
+- Channel switcher highlight: active row gets `data-active="true"` plus
+  indigo accent + bold label + Check icon.
+- Bell pulse (`@keyframes bellpulse` in index.css) — unread climbing
+  triggers a 1.2s amber glow on the bell button. Pure visual.
+- Admin avatar upload: new `POST /api/users/{id}/avatar` (multipart,
+  admin-only) reuses the self-upload pipeline (10MB cap, PNG/JPEG/WEBP →
+  256x256 webp, GIF preserved with frame cap). New `AdminAvatarUploader`
+  component wired into UsersTab `InlineEditor` and GhostsTab `GhostRow`
+  inline-edit with the same circular cropper. Remove button PATCHes
+  `avatar_url: null`. Live updates via existing `profile_update`
+  broadcast.
+
+### F. Housekeeping
+- `MENTION_RE` tightened to `@[A-Za-z0-9][A-Za-z0-9_.\-]{1,23}` — must
+  start with alnum, matches the username creation regex.
+- `validate_username` and `_ghost_username_ok` now reject usernames
+  starting with `_` / `.` / `-`.
+- `/users/mentionable` payload slimmed via `mention_view(u)` — returns
+  exactly `{id, username, tag, avatar_color, avatar_letter, avatar_url}`.
+  No `role`, `bio`, `status`, `is_muted`.
+- GIF frame cap: `MAX_GIF_FRAMES = 200`. Avatar upload of a GIF with more
+  frames returns 413 with a clear message.
+- **Bug fix bundled (status patch live update):** `_apply_patch` now
+  syncs `manager._users[id]` with the fresh user record on update and
+  triggers `broadcast_presence_snapshot()` whenever a status / role /
+  avatar / ban change happens. Verified: Hero PATCH `{status:"dnd"}` →
+  member's online-list dot in Hero's chat sidebar turns red within ~2s
+  with no refresh. Same for batch.
+- **Skipped (per scope):** the optional `server.py` router split.
+  Defer-able, would eat the whole sprint and risk regressions.
+
+### Verified
+- 15/15 backend pytest PASS (audit, admin avatar upload, status fix,
+  mention slim, GIF frame cap, banned/muted broadcasts).
+- Multi-browser smoke: BAN-1 (member→/banned), MUTE-1 (composer toggle
+  with no refresh), STATUS-1 (admin sidebar dot color flips live),
+  AVATAR-ONERROR (broken external URL → letter fallback + correct
+  recovery on next valid URL).
+
+
 
 ### BLOCKER fix — non-admin clients no longer see admin telemetry
 - New helper `_serialize_snapshot_for(snap, is_admin)`:
