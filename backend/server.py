@@ -322,6 +322,16 @@ class MessageReplyPreview(BaseModel):
     username_snapshot: str
     text: str
     attachment: Optional[MessageAttachment] = None
+    # ---- Discord-mirror extensions (PR-1 reply preview, additive) ----
+    # Present only on mirrored messages — natives keep these as None.
+    # `discord_user_id` lets the FE re-label the parent's author live when a
+    # ghost is renamed (instead of being stuck on the snapshot).
+    # `attachment_thumb_url` is a tiny preview when the parent had an image
+    # attachment that we don't want to fully reconstruct as a structured
+    # MessageAttachment for the quote.
+    discord_message_id: Optional[str] = None
+    discord_user_id: Optional[str] = None
+    attachment_thumb_url: Optional[str] = None
 
 
 class MessageIn(BaseModel):
@@ -366,6 +376,17 @@ class MessageOut(BaseModel):
     attachment: Optional[MessageAttachment] = None
     reply_to_id: Optional[str] = None
     reply_to: Optional[MessageReplyPreview] = None
+    # ---- Discord-mirror extensions (additive; native FT messages omit) ----
+    is_mirror: Optional[bool] = None
+    discord_message_id: Optional[str] = None
+    discord_user_id: Optional[str] = None
+    discord_channel_id: Optional[str] = None
+    discord_guild_id: Optional[str] = None
+    mentions: Optional[list[dict]] = None        # [{discord_user_id, ghost_id}]
+    attachments_extra: Optional[list[dict]] = None
+    mention_ghosts: Optional[dict] = None        # hydrated at read/broadcast
+    deleted: Optional[bool] = None
+    edited_at: Optional[str] = None
 
 
 class InviteOut(BaseModel):
@@ -988,6 +1009,13 @@ async def channel_messages(channel_id: str, _: dict = Depends(get_current_user))
     )
     rows.reverse()
     await _hydrate_reply_previews(rows)
+    # Mirror: live-hydrate `mention_ghosts` so renamed ghosts re-label every
+    # mention placeholder + reply-quote on next fetch. No-op for native rows.
+    try:
+        from mirror.pipeline import hydrate_mirror_messages  # local import — mirror is wired at bottom of file
+        await hydrate_mirror_messages(db, rows)
+    except Exception:
+        logger.exception("mirror hydrate skipped")
     return [MessageOut(**r) for r in rows]
 
 
@@ -1022,6 +1050,11 @@ async def search_channel_messages(
         .to_list(limit)
     )
     await _hydrate_reply_previews(rows)
+    try:
+        from mirror.pipeline import hydrate_mirror_messages
+        await hydrate_mirror_messages(db, rows)
+    except Exception:
+        logger.exception("mirror hydrate skipped")
     return [MessageOut(**r) for r in rows]
 
 

@@ -6,6 +6,7 @@ export default function MessageList({
   currentUserId,
   lookupUser,
   mentionLookup,
+  mirrorLookup,
   scrollToId,
   onScrolledTo,
   onReply,
@@ -48,6 +49,7 @@ export default function MessageList({
           currentUserId={currentUserId}
           lookupUser={lookupUser}
           mentionLookup={mentionLookup}
+          mirrorLookup={mirrorLookup}
           onReply={onReply}
         />
       ))}

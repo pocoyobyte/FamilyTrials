@@ -88,6 +88,11 @@ def build_router() -> APIRouter:
                     )
                     messages_patched += update_res.modified_count
                     resolved += 1
+                    # Broadcast so chat caches relabel mention pills live.
+                    try:
+                        await pipeline.broadcast_ghost_upsert(ghost)
+                    except Exception:
+                        pass
                 else:
                     failed += 1
 

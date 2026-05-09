@@ -12,22 +12,23 @@ import UserPopover from "@/components/chat/UserPopover";
  *  is rendered LITERALLY.
  *
  * Mentions:
- *  • @username matched against `mentionLookup`.
- *  • If the resolved user.id === currentUserId → yellow pill.
- *  • If resolved to another user             → blue pill.
- *  • Unresolved (no such user)               → plain text.
- *  Pills are clickable → opens UserPopover with the resolved user.
+ *  • `@@MENTION_<discord_user_id>@@` placeholder (Discord-mirror only).
+ *    Resolved live via `mirrorLookup(discord_user_id)` so when the matching
+ *    mirror_ghost is renamed, the pill re-labels on the next render without
+ *    a refresh. Renders an indigo pill (distinguishable from native FT
+ *    `@user` pills, which stay yellow/blue per their existing scheme).
+ *  • `@username` matched against `mentionLookup` (FT-native mentions).
+ *    Self → yellow pill; other → blue pill; unresolved → plain text.
+ *  Discord placeholders are processed FIRST so they don't fall through to
+ *  the plain-text `@username` regex (which would match `@MENTION_xxx`).
  */
 
+const MIRROR_PLACEHOLDER_RE = /@@MENTION_(\d+)@@/g;
 // Mirrors the canonical backend regex `MENTION_RE` in /app/backend/server.py
-// (must start with alnum, then alnum/`._-`, total 2–24 chars). Keeping the
-// two in sync ensures the visual rendering of `@tokens` matches the tokens
-// the server actually resolves into mentions/notifications.
 const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_.\-]{1,23})/g;
 const BOLD_OR_ITALIC = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
 
 function applyBoldItalic(text, keyBase) {
-  // Split text by **bold** and *italic*, returning a node list.
   const out = [];
   let i = 0;
   let m;
@@ -60,8 +61,7 @@ function applyBoldItalic(text, keyBase) {
   return out;
 }
 
-function renderSegment(text, currentUserId, mentionLookup, keyBase) {
-  // First split by mentions, then apply bold/italic to non-mention parts.
+function renderNativeMentions(text, currentUserId, mentionLookup, keyBase) {
   const nodes = [];
   let lastIndex = 0;
   let mIdx = 0;
@@ -69,9 +69,7 @@ function renderSegment(text, currentUserId, mentionLookup, keyBase) {
   MENTION_RE.lastIndex = 0;
   while ((m = MENTION_RE.exec(text)) !== null) {
     const before = text.slice(lastIndex, m.index);
-    if (before) {
-      nodes.push(...applyBoldItalic(before, `${keyBase}-pre-${mIdx}`));
-    }
+    if (before) nodes.push(...applyBoldItalic(before, `${keyBase}-pre-${mIdx}`));
     const username = m[1];
     const resolved = mentionLookup ? mentionLookup(username) : null;
     if (resolved) {
@@ -93,7 +91,6 @@ function renderSegment(text, currentUserId, mentionLookup, keyBase) {
         </UserPopover>,
       );
     } else {
-      // unresolved → plain text (still apply bold/italic)
       nodes.push(...applyBoldItalic(m[0], `${keyBase}-mp-${mIdx}`));
     }
     lastIndex = m.index + m[0].length;
@@ -105,16 +102,75 @@ function renderSegment(text, currentUserId, mentionLookup, keyBase) {
   return nodes;
 }
 
-export default function MessageBody({ text, currentUserId = null, mentionLookup = null }) {
+function renderSegment(text, currentUserId, mentionLookup, mirrorLookup, keyBase) {
+  // Pass 1: split by @@MENTION_<id>@@ placeholders. Each placeholder match
+  // becomes an indigo pill resolved via the live mirror_ghosts cache. Each
+  // surrounding chunk is then handed to the FT-native mention renderer.
+  if (!text.includes("@@MENTION_")) {
+    return renderNativeMentions(text, currentUserId, mentionLookup, keyBase);
+  }
+  const out = [];
+  let lastIndex = 0;
+  let i = 0;
+  let m;
+  MIRROR_PLACEHOLDER_RE.lastIndex = 0;
+  while ((m = MIRROR_PLACEHOLDER_RE.exec(text)) !== null) {
+    const before = text.slice(lastIndex, m.index);
+    if (before) {
+      out.push(
+        ...renderNativeMentions(before, currentUserId, mentionLookup, `${keyBase}-pre-${i}`),
+      );
+    }
+    const did = m[1];
+    const ghost = mirrorLookup ? mirrorLookup(did) : null;
+    const label = ghost?.label || ghost?.username || "unknown-user";
+    out.push(
+      <span
+        key={`${keyBase}-mm-${i}`}
+        data-testid="chat-mirror-mention-pill"
+        data-mirror-discord-user-id={did}
+        title={ghost ? `@${ghost.username}` : "Discord user not yet resolved"}
+        className={`inline rounded px-1 font-medium transition-colors ${
+          ghost
+            ? "bg-indigo-500/15 text-indigo-300"
+            : "bg-neutral-700/40 text-neutral-300"
+        }`}
+      >
+        @{label}
+      </span>,
+    );
+    lastIndex = m.index + m[0].length;
+    i += 1;
+  }
+  if (lastIndex < text.length) {
+    out.push(
+      ...renderNativeMentions(
+        text.slice(lastIndex),
+        currentUserId,
+        mentionLookup,
+        `${keyBase}-tail`,
+      ),
+    );
+  }
+  return out;
+}
+
+export default function MessageBody({
+  text,
+  currentUserId = null,
+  mentionLookup = null,
+  mirrorLookup = null,
+}) {
   if (!text) return null;
-  // Split by newlines and render each as a paragraph; empty lines become spacing.
   const lines = text.split(/\r?\n/);
   return (
     <div data-testid="message-body" className="text-[15px] leading-relaxed text-neutral-200">
       {lines.map((line, i) => (
         <React.Fragment key={i}>
           {i > 0 && <br />}
-          {line.length === 0 ? null : renderSegment(line, currentUserId, mentionLookup, `l${i}`)}
+          {line.length === 0
+            ? null
+            : renderSegment(line, currentUserId, mentionLookup, mirrorLookup, `l${i}`)}
         </React.Fragment>
       ))}
     </div>

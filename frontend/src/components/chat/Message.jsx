@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import Avatar from "@/components/chat/Avatar";
 import MessageBody from "@/components/chat/MessageBody";
 import MessageMedia from "@/components/chat/MessageMedia";
+import MirrorAttachments from "@/components/chat/MirrorAttachments";
 import UserPopover from "@/components/chat/UserPopover";
 
 function formatTime(iso) {
@@ -18,17 +19,24 @@ function formatTime(iso) {
 /**
  * Live-avatar message row.
  *
- * The author's avatar/username/color are looked up live from the running
- * userMap (fed by online presence + WS profile_update + author snapshots).
- * If the user has been removed from the system, we fall back to the
- * snapshot fields stored on the message itself — preserving deleted-user
- * rendering exactly as it was.
+ * Native FT messages render exactly as before.
+ * Discord-mirrored messages add three extras:
+ *  • `@@MENTION_<id>@@` placeholders → live label via mirrorLookup
+ *  • `attachments_extra[]` tile grid via MirrorAttachments
+ *  • `reply_to.discord_user_id` → live re-label via mirrorLookup
+ *  • `reply_to.attachment_thumb_url` → 24×24 thumb in the quote
+ *  • soft-delete (`message.deleted: true`) → strikethrough + "[deleted]"
+ *
+ * `mirrorLookup(discord_user_id)` returns the current ghost summary
+ * `{ id, discord_user_id, username, display_name, nickname_override,
+ *    avatar_url, label }` or null if uncached.
  */
 export default function Message({
   message,
   currentUserId,
   lookupUser,
   mentionLookup,
+  mirrorLookup,
   onReply,
 }) {
   const mentionsMe =
@@ -36,10 +44,19 @@ export default function Message({
     message.mentioned_user_ids.includes(currentUserId);
 
   const live = lookupUser ? lookupUser(message.user_id) : null;
-  const username = live?.username ?? message.username_snapshot;
+  // For Discord-mirrored authors there is no FT-user row to resolve. Use the
+  // live mirror_ghost cache (keyed by discord_user_id) so renames update the
+  // visible username + avatar without a refetch.
+  const liveGhost =
+    !live && message.discord_user_id && mirrorLookup
+      ? mirrorLookup(message.discord_user_id)
+      : null;
+  const username =
+    live?.username ?? liveGhost?.label ?? message.username_snapshot;
   const avatarLetter = live?.avatar_letter ?? message.avatar_letter_snapshot;
   const avatarColor = live?.avatar_color ?? message.avatar_color_snapshot;
-  const avatarUrl = live?.avatar_url ?? message.avatar_url_snapshot;
+  const avatarUrl =
+    live?.avatar_url ?? liveGhost?.avatar_url ?? message.avatar_url_snapshot;
 
   const popoverUser = live || {
     id: message.user_id,
@@ -50,17 +67,33 @@ export default function Message({
     role: "member",
   };
 
+  const isDeleted = !!message.deleted;
+
   const wrapperBase =
     "group flex items-start gap-3 rounded-md px-4 py-2 transition-colors hover:bg-neutral-800/40 scroll-mt-16";
-  const wrapperAccent = mentionsMe
-    ? "border-l-2 border-amber-400 bg-amber-500/5 hover:bg-amber-500/10"
-    : "";
+  const wrapperAccent = isDeleted
+    ? "opacity-60"
+    : mentionsMe
+      ? "border-l-2 border-amber-400 bg-amber-500/5 hover:bg-amber-500/10"
+      : "";
+
+  // Reply-quote: prefer the live ghost label when the parent has a
+  // discord_user_id, so renames re-label every quote without refresh.
+  const reply = message.reply_to;
+  let replyAuthorLabel = reply?.username_snapshot;
+  if (reply?.discord_user_id && mirrorLookup) {
+    const g = mirrorLookup(reply.discord_user_id);
+    if (g?.label) replyAuthorLabel = g.label;
+  }
+  const replyThumb = reply?.attachment_thumb_url;
 
   return (
     <div
       data-testid="chat-message"
       data-message-id={message.id}
       data-mentions-me={mentionsMe ? "true" : "false"}
+      data-mirror={message.is_mirror ? "true" : "false"}
+      data-deleted={isDeleted ? "true" : "false"}
       className={`${wrapperBase} ${wrapperAccent}`}
     >
       <UserPopover user={popoverUser}>
@@ -78,23 +111,34 @@ export default function Message({
         </button>
       </UserPopover>
       <div className="min-w-0 flex-1">
-        {message.reply_to && (
+        {reply && (
           <button
             type="button"
             data-testid="chat-message-reply-preview"
             onClick={() => {
-              const el = document.querySelector(`[data-message-id="${message.reply_to.id}"]`);
+              const el = document.querySelector(`[data-message-id="${reply.id}"]`);
               el?.scrollIntoView({ behavior: "smooth", block: "center" });
               el?.classList.add("animate-mention-pulse");
               window.setTimeout(() => el?.classList.remove("animate-mention-pulse"), 1600);
             }}
             className="mb-1 flex max-w-full items-center gap-2 rounded-md border-l-2 border-neutral-700 bg-neutral-950/50 px-2 py-1 text-left text-xs text-neutral-500 transition-colors hover:border-indigo-400 hover:text-neutral-300"
           >
+            {replyThumb && (
+              <img
+                src={replyThumb}
+                alt=""
+                loading="lazy"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+                className="h-6 w-6 shrink-0 rounded-sm border border-neutral-800 bg-neutral-900 object-cover"
+              />
+            )}
             <span className="font-medium text-neutral-400">
-              @{message.reply_to.username_snapshot}
+              @{replyAuthorLabel}
             </span>
             <span className="truncate">
-              {message.reply_to.text || (message.reply_to.attachment ? "image" : "message")}
+              {reply.text || (reply.attachment || replyThumb ? "image" : "message")}
             </span>
           </button>
         )}
@@ -110,17 +154,24 @@ export default function Message({
             </button>
           </UserPopover>
           <span className="text-xs text-neutral-500">{formatTime(message.created_at)}</span>
+          {message.edited_at && !isDeleted && (
+            <span className="text-[10px] uppercase tracking-wide text-neutral-600">
+              (edited)
+            </span>
+          )}
           <div className="ml-auto flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-            <button
-              type="button"
-              data-testid="chat-message-reply-btn"
-              aria-label="reply"
-              onClick={() => onReply?.(message)}
-              className="cursor-pointer rounded p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
-            >
-              <Reply className="h-3.5 w-3.5" />
-            </button>
-            {message.text && (
+            {!isDeleted && (
+              <button
+                type="button"
+                data-testid="chat-message-reply-btn"
+                aria-label="reply"
+                onClick={() => onReply?.(message)}
+                className="cursor-pointer rounded p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+              >
+                <Reply className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {!isDeleted && message.text && (
               <button
                 type="button"
                 aria-label="copy message"
@@ -139,16 +190,29 @@ export default function Message({
             )}
           </div>
         </div>
-        {message.text && (
-          <div data-testid="chat-message-text" className="mt-0.5 break-words">
-            <MessageBody
-              text={message.text}
-              currentUserId={currentUserId}
-              mentionLookup={mentionLookup}
-            />
+        {isDeleted ? (
+          <div
+            data-testid="chat-message-deleted"
+            className="mt-0.5 select-none text-sm italic text-neutral-500"
+          >
+            [message deleted]
           </div>
+        ) : (
+          <>
+            {message.text && (
+              <div data-testid="chat-message-text" className="mt-0.5 break-words">
+                <MessageBody
+                  text={message.text}
+                  currentUserId={currentUserId}
+                  mentionLookup={mentionLookup}
+                  mirrorLookup={mirrorLookup}
+                />
+              </div>
+            )}
+            <MessageMedia attachment={message.attachment} />
+            <MirrorAttachments items={message.attachments_extra} />
+          </>
         )}
-        <MessageMedia attachment={message.attachment} />
       </div>
     </div>
   );

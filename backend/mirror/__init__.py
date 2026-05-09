@@ -56,8 +56,9 @@ def register(
     from .routes_subs import build_router as _subs
     from .routes_settings import build_router as _settings
     from .routes_admin import build_router as _admin
+    from .routes_health import build_router as _health
 
-    for build in (_token, _lookup, _ghosts, _subs, _settings, _admin):
+    for build in (_token, _lookup, _ghosts, _subs, _settings, _admin, _health):
         api_router.include_router(build())
 
     logger.info("Discord mirror routers registered under /api/discord")

@@ -137,6 +137,13 @@ def build_router() -> APIRouter:
                 )
                 if res.upserted_id:
                     imported += 1
+                    # Broadcast the new ghost so any open chat updates
+                    # mention placeholders + reply quote labels live.
+                    try:
+                        from . import pipeline as _pipeline
+                        await _pipeline.broadcast_ghost_upsert(doc)
+                    except Exception:
+                        pass
                 else:
                     skipped += 1
             except Exception as e:
@@ -197,6 +204,13 @@ def build_router() -> APIRouter:
         if res.matched_count == 0:
             raise HTTPException(404, "ghost not found")
         g = await deps.db.mirror_ghosts.find_one({"id": ghost_id}, {"_id": 0})
+        # Broadcast so every visible @mention + reply-quote of this ghost
+        # re-labels live without a refresh.
+        try:
+            from . import pipeline as _pipeline
+            await _pipeline.broadcast_ghost_upsert(g)
+        except Exception:
+            pass
         return g
 
     @router.delete("/{ghost_id}", response_model=DeleteOut)

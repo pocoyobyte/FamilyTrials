@@ -195,11 +195,49 @@ export default function Chat() {
     });
   }, []);
 
+  // ---- Discord-mirror caches ----
+  // `mirrorGhosts` is keyed by discord_user_id and feeds:
+  //  • `@@MENTION_<id>@@` placeholder pills inside MessageBody
+  //  • The reply-quote author label override
+  //  • The mirrored-author username/avatar fallback in Message
+  // It's hydrated lazily — every server-rendered mirrored message ships a
+  // `mention_ghosts` map alongside, so we just merge those in. WS-broadcast
+  // `ghost_upsert` events keep it live when ghosts are renamed.
+  const [mirrorGhosts, setMirrorGhosts] = useState({});
+
+  const ingestMirrorGhosts = useCallback((msgs) => {
+    if (!msgs?.length) return;
+    let merged = false;
+    const collected = {};
+    for (const m of msgs) {
+      const mg = m.mention_ghosts;
+      if (mg && typeof mg === "object") {
+        for (const [k, v] of Object.entries(mg)) {
+          if (k && v) {
+            collected[k] = v;
+            merged = true;
+          }
+        }
+      }
+    }
+    if (!merged) return;
+    setMirrorGhosts((prev) => ({ ...prev, ...collected }));
+  }, []);
+
+  const mirrorLookup = useCallback(
+    (discordUserId) => {
+      if (!discordUserId) return null;
+      return mirrorGhosts[discordUserId] || null;
+    },
+    [mirrorGhosts],
+  );
+
   const mergeMessagesIntoChannel = useCallback(
     (channelId, incoming) => {
       const rows = (Array.isArray(incoming) ? incoming : [incoming]).filter(Boolean);
       if (!channelId || !rows.length) return;
       ingestMessageAuthors(rows);
+      ingestMirrorGhosts(rows);
       setMessagesByChannel((prev) => {
         const list = prev[channelId] || [];
         const byId = new Map(list.map((m) => [m.id, m]));
@@ -217,7 +255,7 @@ export default function Chat() {
         return { ...prev, [channelId]: nextList };
       });
     },
-    [ingestMessageAuthors],
+    [ingestMessageAuthors, ingestMirrorGhosts],
   );
 
   const ensureChannelMessages = useCallback(
@@ -229,11 +267,12 @@ export default function Chat() {
           prev[channelId] ? prev : { ...prev, [channelId]: data },
         );
         ingestMessageAuthors(data);
+        ingestMirrorGhosts(data);
       } catch {
         // ignore
       }
     },
-    [messagesByChannel, ingestMessageAuthors],
+    [messagesByChannel, ingestMessageAuthors, ingestMirrorGhosts],
   );
 
   // ----- Load messages for the active channel -----
@@ -247,6 +286,7 @@ export default function Chat() {
         if (!cancel) {
           setMessagesByChannel((prev) => ({ ...prev, [activeChannelId]: data }));
           ingestMessageAuthors(data);
+          ingestMirrorGhosts(data);
         }
       } catch {
         // ignore
@@ -255,7 +295,7 @@ export default function Chat() {
     return () => {
       cancel = true;
     };
-  }, [activeChannelId, messagesByChannel, ingestMessageAuthors]);
+  }, [activeChannelId, messagesByChannel, ingestMessageAuthors, ingestMirrorGhosts]);
 
   // ----- Auto-scroll behaviour -----
   // Track whether user is near bottom RIGHT BEFORE we add a new message so we
@@ -376,6 +416,57 @@ export default function Chat() {
             }));
           }
           ingestMessageAuthors([m]);
+          ingestMirrorGhosts([m]);
+          break;
+        }
+        case "mirror_message_update": {
+          // Discord-mirror edit: replace the in-cache message by id. If the
+          // id isn't in cache (delayed-embed path: original create dropped
+          // because content was empty + Tenor URL stripped, populated embed
+          // only arrives in the UPDATE), fall through to append behavior.
+          const m = data.message;
+          if (!m) break;
+          setMessagesByChannel((prev) => {
+            const list = prev[m.channel_id] || [];
+            const idx = list.findIndex((x) => x.id === m.id);
+            if (idx === -1) {
+              return { ...prev, [m.channel_id]: [...list, m] };
+            }
+            const next = list.slice();
+            next[idx] = { ...next[idx], ...m };
+            return { ...prev, [m.channel_id]: next };
+          });
+          ingestMessageAuthors([m]);
+          ingestMirrorGhosts([m]);
+          break;
+        }
+        case "mirror_message_delete": {
+          // Soft-delete: flip `deleted: true` on the matching row so the
+          // renderer shows the [message deleted] placeholder in place.
+          const cid = data.channel_id;
+          if (!cid || !data.id) break;
+          setMessagesByChannel((prev) => {
+            const list = prev[cid] || [];
+            let changed = false;
+            const next = list.map((m) => {
+              if (m.id === data.id && !m.deleted) {
+                changed = true;
+                return { ...m, deleted: true };
+              }
+              return m;
+            });
+            return changed ? { ...prev, [cid]: next } : prev;
+          });
+          break;
+        }
+        case "ghost_upsert": {
+          // Mirror-ghost create or rename → patch the cache. React re-renders
+          // every visible mention placeholder + reply quote that references
+          // this discord_user_id (no message-doc mutation needed).
+          const g = data.ghost;
+          if (g?.discord_user_id) {
+            setMirrorGhosts((prev) => ({ ...prev, [g.discord_user_id]: g }));
+          }
           break;
         }
         case "mention":
@@ -477,7 +568,7 @@ export default function Chat() {
         // noop
       }
     };
-  }, [user, logout, navigate, refresh, reloadChannels, ingestMessageAuthors, recordScrollState, scheduleMentionablesRefresh]);
+  }, [user, logout, navigate, refresh, reloadChannels, ingestMessageAuthors, ingestMirrorGhosts, recordScrollState, scheduleMentionablesRefresh]);
 
   useEffect(() => {
     connectWs();
@@ -838,6 +929,7 @@ export default function Chat() {
             currentUserId={user?.id}
             lookupUser={lookupUser}
             mentionLookup={mentionLookup}
+            mirrorLookup={mirrorLookup}
             scrollToId={scrollToId}
             onScrolledTo={() => setScrollToId(null)}
             onReply={(message) => setReplyTo(message)}

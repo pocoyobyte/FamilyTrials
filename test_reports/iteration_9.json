@@ -1,0 +1,77 @@
+{
+  "summary": "Milestone C (Discord Mirror frontend port) tested. BACKEND: pytest 9/9 PASS — /api/discord/health (gateway connected as alyssalolita, links.count=1, ghosts.total>=68, drops counters int), /api/discord/token/status, /api/discord/guilds (E-Girl World 828746399255887904 present), /api/discord/guilds/{gid}/channels (832041948181168195 present), /api/discord/channels/links (>=1 link to discord channel 832041948181168195), /api/discord/ghosts?limit=10, /api/discord/settings (auto_create_ghosts present). Negative auth: GET /api/discord/health and /api/discord/ghosts without cookie => 403 (unauth). FRONTEND: /admin Discord tab mounts with HealthBar (4 cells: Gateway/Linked channels/Mirror ghosts/Drops) and 4 sub-tabs (Token, Channel Links, Mirror Ghosts, Settings). Token panel: 'Connected as alyssalolita' line + Disconnect button + password-style input (type=password) accepting text without echoing. Channel Links: egw-mirror row with green LINKED badge; selecting it shows '#🎇┃main-chat in E-Girl World' detail with Backfill+Unlink buttons. Backfill last 50 succeeded — toast 'Backfilled 50 message(s).' Mirror Ghosts: table populated with 68+ rows (GHOST avatar/username, NICKNAME OVERRIDE input, AUTO badge, source guild id, delete icon). Settings: 'Auto-create mirror ghosts' switch flipped OFF→toast 'Auto-creation disabled.'→back ON→toast 'Auto-creation enabled.' /chat: native 'Main' channel send 'hello mirror test' rendered with Hero avatar+username+timestamp (native chat unregressed). egw-mirror channel: chat-message rows present with data-mirror=true; reply previews rendered as [data-testid='chat-message-reply-preview'] with leading '@<author_label>'; ZERO raw '@@MENTION_' tokens in any [data-testid='message-body'] (regex placeholder substitution working). Backend channel-messages payload independently confirmed: 50 mirror messages, 37 with reply, 2 with attachments_extra, 0 raw @@MENTION_.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "GhostsPanel.jsx (Mirror Ghosts inline edit)",
+        "issue": "After typing into the nickname-override input and blurring, two background requests returned HTTP 415 (Unsupported Media Type) and the 'Saved.' sonner toast was NOT shown in one of the runs. The backend endpoint PATCH /api/discord/ghosts/{id} works correctly when called with Content-Type: application/json (verified via curl — returns 200 and persists nickname_override). Suspect a non-axios fetch path or a request dispatched without Content-Type header in the inline-edit save handler. Worth grepping GhostsPanel.jsx (and any neighboring helper) for fetch() calls or for an axios call that strips headers.",
+        "selector": "input[placeholder*='ickname']",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "Chat.jsx — channel switch via dropdown",
+        "issue": "When switching from 'Main' to 'egw-mirror' via the chat-channel-switcher dropdown, only ~5–8 chat-message rows render despite 50 mirrored messages being available from GET /api/channels/9d4d4e0c-fee1-4dae-b5f8-b65389f10955/messages (verified via curl). Network sniff showed the messages endpoint was NOT requested for the new channel after the switch — the visible rows are just live WS arrivals after the switch. Spec required '30+ mirrored messages visible'. Likely the channel-switch handler (Chat.jsx) is not re-firing fetchMessages for the newly-selected channel id, or the result is being discarded. Not a backend issue — backend returns the full 50.",
+        "selector": "[data-testid='chat-channel-switcher']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Mirror attachments rendering verification",
+        "issue": "Could not positively verify [data-testid='mirror-attachments-extra'] in the rendered DOM (count=0). Backend payload confirms 2 of 50 messages carry attachments_extra (Tenor GIFs), but those 2 messages were NOT among the ~8 rendered after channel switch (due to the dropdown-fetch issue above). Once the channel-switch fetch is fixed, this should self-resolve.",
+        "affected_selectors": ["[data-testid='mirror-attachments-extra']", "[data-testid='chat-mirror-mention-pill']"]
+      }
+    ],
+    "design_issues": []
+  },
+  "verified_passing": {
+    "backend_pytest": "9/9 PASS in 1.22s — /app/test_reports/pytest/discord_milestone_c.xml",
+    "discord_health": "gateway.connected=true (alyssalolita), links.count=1, ghosts.total=68, drops {bot,command,empty,4xx} all int.",
+    "negative_auth": "GET /api/discord/health and /api/discord/ghosts without cookie => 403 (correctly admin-gated).",
+    "admin_discord_tab": "[data-testid='admin-tab-discord'] mounts HealthBar with mirror-health-cell-{gateway|linked-channels|mirror-ghosts|drops} and mirror-subtabs with mirror-subtab-{token|links|ghosts|settings}.",
+    "token_panel": "Shows 'Connected as alyssalolita' + Disconnect button. REPLACE TOKEN input is type=password (text-typed value stored, not visibly echoed).",
+    "links_panel": "egw-mirror row with green LINKED badge. Click → detail pane with '#🎇┃main-chat in E-Girl World' + Backfill last 50 + Unlink buttons.",
+    "backfill_toast": "Toast 'Backfilled 50 message(s).' shown after clicking Backfill last 50.",
+    "ghosts_table": "Table populated with >=68 rows; columns GHOST / NICKNAME OVERRIDE / TYPE (AUTO badge) / SOURCE GUILD / delete icon.",
+    "settings_toggle": "Auto-create mirror ghosts switch flips ON↔OFF with toasts 'Auto-creation disabled.' / 'Auto-creation enabled.' Final state restored to ON.",
+    "native_chat_unregressed": "On 'Main' channel, sent 'hello mirror test' — rendered with Hero avatar + 'Hero' username + timestamp.",
+    "egw_mirror_data_mirror_attr": "Visible chat-message rows in egw-mirror carry data-mirror='true'.",
+    "no_raw_mention_token_leak": "Zero literal '@@MENTION_' substrings in any [data-testid='message-body'] across the rendered set. The MIRROR_PLACEHOLDER_RE regex substitution in MessageBody.jsx is functioning.",
+    "reply_previews": "[data-testid='chat-message-reply-preview'] elements rendered with leading '@<author_label>' span (e.g. '@Huda', '@X3D', '@lee.', '@runupo'). 7 visible after scroll-up."
+  },
+  "test_report_links": [
+    "/app/backend/tests/discord_milestone_c_test.py",
+    "/app/test_reports/pytest/discord_milestone_c.xml"
+  ],
+  "action_items": [
+    "Fix channel-switch fetch in Chat.jsx: when chat-channel-switcher selects a different channel id, fetchMessages must run for the newly-selected channel id and populate the message list (currently only WS-arriving live messages render after the switch — historical/backfilled messages are missing). Verified backend GET /api/channels/9d4d4e0c-fee1-4dae-b5f8-b65389f10955/messages returns 50 mirror messages.",
+    "Investigate the two HTTP 415 'Unsupported Media Type' responses observed in the browser console while interacting with the Mirror Ghosts sub-tab (table load + nickname inline edit). The api axios instance has Content-Type: application/json globally, so check for any non-axios fetch() in GhostsPanel.jsx or any helper that PATCHes /discord/ghosts/{id} without setting Content-Type. Backend endpoint itself is correct (curl PATCH with application/json => 200).",
+    "Once Chat.jsx channel-switch fetch is fixed, re-verify that [data-testid='mirror-attachments-extra'] renders the 2 attachments_extra messages with looping silent <video muted autoplay loop playsinline> elements (no controls), and that [data-testid='chat-mirror-mention-pill'] renders for any messages containing inline mentions."
+  ],
+  "critical_code_review_comments": [
+    "Token sub-tab REPLACE TOKEN input is correctly type=password — secrets won't echo in DOM screenshots. Good.",
+    "HealthBar testids are well-structured: mirror-health-bar > mirror-health-cell-{gateway,linked-channels,mirror-ghosts,drops}. Polling interval (10s) is reasonable.",
+    "Mirror sub-tab testids are well-structured: mirror-subtabs > mirror-subtab-{token,links,ghosts,settings}.",
+    "MessageBody.jsx MIRROR_PLACEHOLDER_RE regex substitution is working — zero raw '@@MENTION_<id>@@' leaked into [data-testid='message-body'] across the rendered set.",
+    "Chat.jsx channel-switch handler: appears to clear the message list (or simply not fetch) on switch via the channel-switcher dropdown — only WS-arriving messages populate the new channel. This breaks historical-message visibility for any channel switch, not just Discord-mirrored ones."
+  ],
+  "updated_files": [
+    "/app/backend/tests/discord_milestone_c_test.py",
+    "/app/test_reports/iteration_9.json",
+    "/app/test_reports/pytest/discord_milestone_c.xml"
+  ],
+  "success_rate": {
+    "backend": "100% (9/9 pytest)",
+    "frontend": "~85% — Discord admin tab + 4 sub-tabs + HealthBar + native chat all green; channel-switch historical-fetch missing on egw-mirror; one console 415 on ghosts panel"
+  },
+  "test_credentials": "FT admin Hero / wppq2001.. (from /app/memory/test_credentials.md, unchanged). Discord token left intact in DB; egw-mirror link + 68 ghosts unchanged.",
+  "seed_data_creation": "None retained. The Backfill button was clicked once during testing (added historical messages to egw-mirror — backend already had this data). Auto-create-ghosts toggle flipped twice (OFF then back ON; final state ON as required).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend Discord endpoints all green via pytest (/app/backend/tests/discord_milestone_c_test.py — 9/9). Frontend admin Discord tab and all 4 sub-tabs render correctly. The two outstanding frontend items are: (1) Chat.jsx channel-switcher does NOT fetch /api/channels/{id}/messages on switch — verified via Playwright network sniff after clicking egw-mirror in the dropdown; only WS-arriving live messages populate the new channel. (2) Two HTTP 415 errors observed in browser console while on the Mirror Ghosts sub-tab — backend PATCH /api/discord/ghosts/{id} with application/json works fine via curl, so this is a frontend-side header/dispatch issue. The 'Saved.' toast did fire in one run and not in another — suggests the inline-edit save path may be partially working but with a 415 fallback. Once those are addressed, re-verify mirror-attachments-extra rendering and chat-mirror-mention-pill counts on egw-mirror after a fresh channel switch.",
+  "rca of the issue": "egw-mirror only renders ~5-8 chat-message rows: Network sniff during channel switch via [data-testid='chat-channel-switcher'] dropdown showed NO GET /api/channels/{egw-id}/messages call after clicking 'egw-mirror'. Backend curl returns the full 50 mirror messages for that channel id, so this is a frontend-only regression in Chat.jsx's channel-switch handler — it's not invoking the messages-fetch on the newly-selected channel id. Repro: log in as Hero → /chat → click chat-channel-switcher trigger → click 'egw-mirror' → wait — only WS-arriving live messages render; older mirrored backfill (37 reply previews, 2 attachments_extra) never paints. Mitigation: ensure the channel-switch path calls the same fetchMessages(channelId) that the initial /chat mount uses, ideally by triggering the same effect or explicitly invoking the fetch in the dropdown's onSelect."
+}

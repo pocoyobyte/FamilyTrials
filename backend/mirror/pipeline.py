@@ -31,6 +31,22 @@ from .context import deps
 logger = logging.getLogger(__name__)
 
 
+# ---------- in-memory drop counters (M-C health endpoint) ----------
+# Reset to zero on backend boot. Bumped by the pipeline whenever a Discord
+# message is dropped so admins can spot silent losses.
+drop_counters: dict = {
+    "bot": 0,
+    "command": 0,
+    "empty": 0,
+    "head_failed": 0,
+}
+
+
+def _bump_drop(reason: str) -> None:
+    if reason in drop_counters:
+        drop_counters[reason] += 1
+
+
 # ---------- discord regexes ----------
 _CUSTOM_EMOJI_RE = re.compile(r"<a?:[A-Za-z0-9_]+:\d+>")
 _HWS_RE = re.compile(r"[ \t]+")
@@ -193,7 +209,104 @@ async def resolve_or_create_ghost(
             {"discord_user_id": discord_user_id}, {"_id": 0}
         )
         return existing
+    # Newly created ghost — broadcast so admin UI + chat caches update live.
+    await broadcast_ghost_upsert(ghost)
     return ghost
+
+
+# ---------- broadcast helpers ----------
+async def broadcast_ghost_upsert(ghost: dict) -> None:
+    """Broadcast a mirror_ghost create/update so frontend caches re-render
+    every visible mention placeholder + reply-quote label live."""
+    ws_manager = deps.ws_manager
+    if ws_manager is None:
+        return
+    try:
+        await ws_manager.broadcast({
+            "type": "ghost_upsert",
+            "ghost": _ghost_summary_for_wire(ghost),
+        })
+    except Exception:
+        logger.exception("ghost_upsert broadcast failed")
+
+
+def _ghost_summary_for_wire(g: dict) -> dict:
+    return {
+        "id": g.get("id"),
+        "discord_user_id": g.get("discord_user_id"),
+        "username": g.get("username"),
+        "display_name": g.get("display_name"),
+        "nickname_override": g.get("nickname_override"),
+        "avatar_url": g.get("avatar_url"),
+        "label": _ghost_label(g),
+    }
+
+
+async def hydrate_mention_ghosts(db, message_doc: dict) -> dict:
+    """Build a {discord_user_id -> ghost summary} map for every mention
+    placeholder in the message. Computed at read/broadcast time so renames
+    surface live without backfilling every stored doc."""
+    mentions = message_doc.get("mentions") or []
+    user_ids = [
+        m.get("discord_user_id") for m in mentions if m.get("discord_user_id")
+    ]
+    # Reply-author may also need a current label even when not a mentioned
+    # user in the body — pull it in too.
+    reply_to = message_doc.get("reply_to") or {}
+    if isinstance(reply_to, dict):
+        rid = reply_to.get("discord_user_id")
+        if rid and rid not in user_ids:
+            user_ids.append(rid)
+    if not user_ids:
+        return {}
+    out: dict = {}
+    async for g in db.mirror_ghosts.find(
+        {"discord_user_id": {"$in": user_ids}}, {"_id": 0},
+    ):
+        out[g["discord_user_id"]] = _ghost_summary_for_wire(g)
+    return out
+
+
+async def hydrate_mirror_messages(db, rows: list[dict]) -> None:
+    """Attach `mention_ghosts` to every mirrored row in-place. Native FT
+    messages (no `mentions` field, no `is_mirror`) are left untouched."""
+    if not rows:
+        return
+    # Collect every distinct mention/reply discord_user_id across the batch
+    # so we hit Mongo once instead of N times.
+    all_ids: set[str] = set()
+    for r in rows:
+        for m in r.get("mentions") or []:
+            uid = m.get("discord_user_id")
+            if uid:
+                all_ids.add(uid)
+        rt = r.get("reply_to") or {}
+        if isinstance(rt, dict):
+            rid = rt.get("discord_user_id")
+            if rid:
+                all_ids.add(rid)
+    if not all_ids:
+        return
+    summary_by_uid: dict = {}
+    async for g in db.mirror_ghosts.find(
+        {"discord_user_id": {"$in": list(all_ids)}}, {"_id": 0},
+    ):
+        summary_by_uid[g["discord_user_id"]] = _ghost_summary_for_wire(g)
+    for r in rows:
+        mentions = r.get("mentions") or []
+        rt = r.get("reply_to") or {}
+        ids: list[str] = []
+        for m in mentions:
+            uid = m.get("discord_user_id")
+            if uid:
+                ids.append(uid)
+        if isinstance(rt, dict) and rt.get("discord_user_id"):
+            ids.append(rt["discord_user_id"])
+        if not ids:
+            continue
+        r["mention_ghosts"] = {
+            uid: summary_by_uid[uid] for uid in ids if uid in summary_by_uid
+        }
 
 
 # ---------- mention transformation ----------
@@ -537,18 +650,43 @@ def _build_ft_msg_doc(
     return doc
 
 
-async def _broadcast_message(doc: dict) -> None:
-    """Broadcast via FT's existing manager — same `{"type":"message", ...}`
-    frame native FT messages use. The FE dedupes by `id` so re-broadcasting
-    on edit is idempotent for the FE renderer."""
+async def _broadcast_message(doc: dict, frame_type: str = "message") -> None:
+    """Broadcast a mirrored message. `frame_type`:
+    - "message" for first-create (matches FT's native frame; FE dedupes by id)
+    - "mirror_message_update" for edits (FE replaces in place)
+    The wire payload has live `mention_ghosts` hydrated so renames since
+    persistence surface immediately."""
     ws_manager = deps.ws_manager
     if ws_manager is None:
         return
-    payload = {"type": "message", "message": _serialise_for_wire(doc)}
+    wire = _serialise_for_wire(doc)
+    db = deps.db
+    if db is not None:
+        try:
+            wire["mention_ghosts"] = await hydrate_mention_ghosts(db, doc)
+        except Exception:
+            logger.exception("mention_ghosts hydration failed")
+    payload = {"type": frame_type, "message": wire}
     try:
         await ws_manager.broadcast(payload)
     except Exception:
         logger.exception("ws broadcast failed")
+
+
+async def _broadcast_message_delete(doc: dict) -> None:
+    """Broadcast a mirrored delete so the FE can render-as-deleted in place."""
+    ws_manager = deps.ws_manager
+    if ws_manager is None:
+        return
+    try:
+        await ws_manager.broadcast({
+            "type": "mirror_message_delete",
+            "channel_id": doc.get("channel_id"),
+            "id": doc.get("id"),
+            "discord_message_id": doc.get("discord_message_id"),
+        })
+    except Exception:
+        logger.exception("ws delete broadcast failed")
 
 
 def _serialise_for_wire(doc: dict) -> dict:
@@ -569,11 +707,17 @@ async def process_message_create(db, client: Any, msg: Any, broadcast: bool = Tr
     if ft_channel is None:
         return None
     if is_filterable(msg):
+        author = getattr(msg, "author", None)
+        is_bot = bool(getattr(author, "bot", False))
+        cmd = is_command_message(getattr(msg, "content", "") or "")
+        if is_bot:
+            _bump_drop("bot")
+        elif cmd:
+            _bump_drop("command")
         logger.info(
-            "skip msg %s: filtered (bot=%s type=%s)",
-            msg.id,
-            getattr(getattr(msg, "author", None), "bot", None),
-            getattr(msg, "type", None),
+            "skip msg %s: filtered (bot=%s type=%s cmd=%s)",
+            msg.id, is_bot,
+            getattr(msg, "type", None), cmd,
         )
         return None
 
@@ -598,6 +742,14 @@ async def process_message_create(db, client: Any, msg: Any, broadcast: bool = Tr
     content_final = strip_urls_from_content(content_placeholders, urls_to_strip)
 
     if not content_final.strip() and not all_attachments:
+        # If the source message HAD attachments but they all failed HEAD
+        # validation, count this as a head_failed drop, otherwise empty.
+        had_raw_atts = bool(getattr(msg, "attachments", None))
+        had_raw_embeds = bool(getattr(msg, "embeds", None))
+        if had_raw_atts or had_raw_embeds:
+            _bump_drop("head_failed")
+        else:
+            _bump_drop("empty")
         logger.info("skip msg %s: empty after sanitize/no media", msg.id)
         return None
 
@@ -688,10 +840,10 @@ async def process_message_edit(db, after: Any, client: Optional[Any] = None) -> 
         {"discord_message_id": str(after.id)}, {"_id": 0}
     )
     if updated:
-        # Re-broadcast as `"message"`. FT FE dedupes by id, so this is a
-        # no-op for already-rendered messages today; the M-C frontend port
-        # will dedupe-and-replace by id to surface edits.
-        await _broadcast_message(updated)
+        # Broadcast as `mirror_message_update` — distinct from FT's native
+        # `"message"` frame so the FE replaces in place rather than dedup-
+        # ignoring the second copy.
+        await _broadcast_message(updated, frame_type="mirror_message_update")
 
 
 async def process_message_delete(db, msg: Any) -> None:
@@ -706,8 +858,11 @@ async def process_message_delete(db, msg: Any) -> None:
     )
     if res.matched_count == 0:
         return
-    # No broadcast for deletes in M-B — FT FE has no delete handler; M-C
-    # will introduce a `mirror_message_delete` frame (out of scope here).
+    doc = await db.messages.find_one(
+        {"discord_message_id": str(msg.id)}, {"_id": 0}
+    )
+    if doc:
+        await _broadcast_message_delete(doc)
     logger.info("marked deleted: %s", msg.id)
 
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, BarChart3, Ghost, Hash, Mail, MessagesSquare, Users } from "lucide-react";
+import { ArrowLeft, BarChart3, Cable, Ghost, Hash, Mail, MessagesSquare, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import UsersTab from "@/components/admin/UsersTab";
@@ -9,6 +9,7 @@ import InvitesTab from "@/components/admin/InvitesTab";
 import GhostsTab from "@/components/admin/GhostsTab";
 import StatsTab from "@/components/admin/StatsTab";
 import AuditTab from "@/components/admin/AuditTab";
+import DiscordTab from "@/components/admin/DiscordTab";
 import { toast } from "sonner";
 
 const TABS = [
@@ -18,6 +19,7 @@ const TABS = [
   { id: "ghosts", label: "Ghosts", icon: Ghost },
   { id: "stats", label: "Stats", icon: BarChart3 },
   { id: "audit", label: "Audit", icon: MessagesSquare },
+  { id: "discord", label: "Discord", icon: Cable },
 ];
 
 export default function Admin() {
@@ -114,6 +116,7 @@ export default function Admin() {
         {tab === "ghosts" && <GhostsTab />}
         {tab === "stats" && <StatsTab />}
         {tab === "audit" && <AuditTab />}
+        {tab === "discord" && <DiscordTab />}
       </main>
     </div>
   );
