@@ -237,7 +237,10 @@ export default function GhostsPanel() {
         guildFilter && guildFilter !== "all"
           ? `/discord/ghosts/clear?guild_id=${encodeURIComponent(guildFilter)}`
           : "/discord/ghosts/clear";
-      const { data } = await api.post(url);
+      // Send an explicit empty JSON body so the request always carries a
+      // valid application/json payload; some FastAPI/middleware combos
+      // surface 422 on bodyless POSTs even when the route declares no body.
+      const { data } = await api.post(url, {});
       toast.success(`Deleted ${data.deleted}.`);
       await reload();
     } catch (err) {

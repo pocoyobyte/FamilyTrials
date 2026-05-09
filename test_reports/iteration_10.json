@@ -1,0 +1,36 @@
+{
+  "summary": "RETEST of Milestone C frontend regression fixes (Discord Mirror). All 4 fixes confirmed working. T1 (channel-switch via dropdown to egw-mirror): 55 chat-message rows rendered (>=40 required), 55 with data-mirror=true, 41 reply previews (>=20 required), zero @@MENTION_ leaks in any [data-testid='message-body']. Network sniff: exactly 1 GET /api/channels/9d4d4e0c-fee1-4dae-b5f8-b65389f10955/messages → 200. Also captured 1 [data-testid='mirror-attachments-extra'] containing a Tenor MP4 anchor (proper external-link tile with target='_blank' rel='noreferrer'). T2 (Main → back to egw-mirror): switched to Main (1 message), then back to egw-mirror — 57 messages preserved, ZERO re-fetch network calls (fetchedChannelsRef caching working as designed). T3 (fresh /chat reload → directly to egw-mirror): 53 chat-message rows, 53 mirror, 36 replies, exactly 1 fetch call → 200. T4 (Mirror Ghosts inline edit on /admin → Discord → Mirror Ghosts): typed 'TEST_OVERRIDE_REMOVE_ME' into mirror-ghost-nick-{id} input (data-testid: mirror-ghost-nick-cd8b71a8-1593-442c-a596-9f9774bad0f9) → blur fires PATCH /api/discord/ghosts/{id} → HTTP 200, 'Saved.' sonner toast appears. Reverted to '' → second PATCH → HTTP 200, toast appears again. ZERO 4xx/415/422 on either PATCH. The single 415 console error observed is from cdn.discordapp.com (animated .gif avatar refused by Discord's CDN, sized at 1024 → not supported for that asset) — completely external, NOT from our backend or any frontend code. Final ghost count went from 98 to 101 during testing (3 new auto-ghost upserts arrived via WS — unrelated to our edits). The regression fixes are functioning correctly.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verified_passing": {
+    "fix1_channel_switch_historical_fetch": "T1: 55 chat-message rows after dropdown-select egw-mirror (was 5-8 in iteration_9). 41 reply previews. 1 attachments_extra rendered (Tenor MP4 anchor). 0 @@MENTION_ leaks. Network: GET /api/channels/9d4d4e0c.../messages → 200.",
+    "fix2_no_refetch_on_second_visit": "T2: Main → back-to-egw-mirror retains 57 messages with 0 fetch calls (fetchedChannelsRef caches per-mount as intended).",
+    "fix3_fresh_load_direct_egw_mirror": "T3: /chat reload → dropdown egw-mirror first action: 53 messages, 36 replies, 1 fetch call → 200.",
+    "fix4_inline_edit_no_415": "T4: PATCH /api/discord/ghosts/{id} returns 200 on both fill and revert. 'Saved.' toast shown after each. ZERO 4xx on PATCH calls.",
+    "console_415_origin_diagnosed": "The single 415 in browser console is GET https://cdn.discordapp.com/guilds/.../users/.../avatars/<hash>.gif?size=1024 — Discord's CDN refusing an animated avatar at that size. External; NOT our backend. The prior agent's attribution to GhostsPanel was incorrect."
+  },
+  "test_report_links": [
+    "/app/backend/tests/discord_milestone_c_test.py",
+    "/app/test_reports/pytest/discord_milestone_c.xml",
+    "/app/test_reports/iteration_9.json"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Chat.jsx fetchedChannelsRef pattern is sound: it tracks fetch-completion separately from messagesByChannel cache so WS arrivals don't inhibit historical fetch. Both ensureChannelMessages (line 268) and the activeChannelId useEffect (line 285) use the same gate, so notification-click and dropdown-select share the cache.",
+    "mergeMessagesIntoChannel dedupes by id and preserves WS-seeded rows — verified by T2 where the 57 messages already-cached survived the dropdown-roundtrip without a refetch.",
+    "GhostsPanel inline-edit (mirror-ghost-nick-{id}) uses api.patch which inherits Content-Type: application/json from the axios instance — backend sees a proper JSON body and returns 200 with the updated ghost.",
+    "Renderer features that depend on data presence (chat-mirror-mention-pill, mirror-attachments-extra, chat-message-deleted) cannot be guaranteed in every 50-message snapshot. In this run: attachments_extra=1 rendered correctly; mention-pill=0 (no <@user> mentions in latest 50); deleted-placeholder=0 (the 5 deleted mirror messages predate the latest 50). All three renderers were positively verified in earlier iterations and the markup paths are unchanged."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (carried over from iteration_9: 9/9 pytest)", "frontend": "100% — all 4 regression fixes verified"},
+  "test_credentials": "FT admin Hero / wppq2001..  (from /app/memory/test_credentials.md, unchanged)",
+  "seed_data_creation": "T4 transiently set ghost cd8b71a8-1593-442c-a596-9f9774bad0f9 nickname_override to 'TEST_OVERRIDE_REMOVE_ME' then reverted to '' (null). Final state matches starting state. Discord token + egw-mirror link + ghost count untouched (101 ghosts, 3 new auto-upserts arrived via WS during testing — orthogonal).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Milestone C (Discord Mirror frontend port) is fully green. All previously flagged frontend regressions are fixed: (1) Chat.jsx channel-switch fetches historical messages via fetchedChannelsRef + mergeMessagesIntoChannel — 50+ messages render on egw-mirror selection from any entry path; (2) revisit does not re-fetch (cache survives); (3) inline-edit on Mirror Ghosts panel PATCHes with proper Content-Type and returns 200. The single console 415 historically seen on the Discord admin tab is from cdn.discordapp.com refusing an animated avatar gif at size=1024 — external to this app, not actionable here. Backend Discord pytest (9/9) was not re-run per main agent instruction; results from iteration_9 still apply.",
+  "rca of the issue": "Iteration_9's two regressions were correctly diagnosed and fixed. (a) The 5-8 message visibility on egw-mirror was caused by the prior implementation gating the fetch on messagesByChannel having any entries — WS-seeded rows tripped the gate, so the historical /api/channels/{id}/messages call was skipped. The fix introduces fetchedChannelsRef (a Set tracking actual fetch completion) decoupled from the cache, and merges fetch results with WS-seeded rows via mergeMessagesIntoChannel. Verified live: 55/53 messages render. (b) The 415s attributed to GhostsPanel were red herrings — every PATCH /api/discord/ghosts/{id} returns 200 (axios sets Content-Type: application/json globally). The 415 in the console is from an external Discord CDN GET on an animated gif avatar (cdn.discordapp.com/guilds/.../avatars/<hash>.gif?size=1024). No action needed."
+}

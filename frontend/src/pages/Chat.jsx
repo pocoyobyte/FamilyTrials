@@ -232,6 +232,13 @@ export default function Chat() {
     [mirrorGhosts],
   );
 
+  // Track which channels have actually had their historical messages
+  // fetched. WS-arriving live messages seed `messagesByChannel[ch]` BEFORE
+  // the user ever switches to that channel — without this separate marker,
+  // the messages-fetch effect would see "cache present" and skip the fetch,
+  // leaving the user with only WS-arriving rows on first switch.
+  const fetchedChannelsRef = useRef(new Set());
+
   const mergeMessagesIntoChannel = useCallback(
     (channelId, incoming) => {
       const rows = (Array.isArray(incoming) ? incoming : [incoming]).filter(Boolean);
@@ -260,42 +267,44 @@ export default function Chat() {
 
   const ensureChannelMessages = useCallback(
     async (channelId) => {
-      if (!channelId || messagesByChannel[channelId]) return;
+      if (!channelId) return;
+      // Use the fetched-tracker (NOT messagesByChannel) — WS arrivals may
+      // have already populated the cache before the user explicitly
+      // switched in. Without this we'd skip the historical fetch and the
+      // channel would only show real-time messages.
+      if (fetchedChannelsRef.current.has(channelId)) return;
+      fetchedChannelsRef.current.add(channelId);
       try {
         const { data } = await api.get(`/channels/${channelId}/messages`);
-        setMessagesByChannel((prev) =>
-          prev[channelId] ? prev : { ...prev, [channelId]: data },
-        );
-        ingestMessageAuthors(data);
-        ingestMirrorGhosts(data);
+        // mergeMessagesIntoChannel dedupes by id and keeps WS arrivals.
+        mergeMessagesIntoChannel(channelId, data);
       } catch {
-        // ignore
+        fetchedChannelsRef.current.delete(channelId);
       }
     },
-    [messagesByChannel, ingestMessageAuthors, ingestMirrorGhosts],
+    [mergeMessagesIntoChannel],
   );
 
   // ----- Load messages for the active channel -----
   useEffect(() => {
     if (!activeChannelId) return;
-    if (messagesByChannel[activeChannelId]) return;
+    if (fetchedChannelsRef.current.has(activeChannelId)) return;
+    fetchedChannelsRef.current.add(activeChannelId);
     let cancel = false;
     (async () => {
       try {
         const { data } = await api.get(`/channels/${activeChannelId}/messages`);
         if (!cancel) {
-          setMessagesByChannel((prev) => ({ ...prev, [activeChannelId]: data }));
-          ingestMessageAuthors(data);
-          ingestMirrorGhosts(data);
+          mergeMessagesIntoChannel(activeChannelId, data);
         }
       } catch {
-        // ignore
+        if (!cancel) fetchedChannelsRef.current.delete(activeChannelId);
       }
     })();
     return () => {
       cancel = true;
     };
-  }, [activeChannelId, messagesByChannel, ingestMessageAuthors, ingestMirrorGhosts]);
+  }, [activeChannelId, mergeMessagesIntoChannel]);
 
   // ----- Auto-scroll behaviour -----
   // Track whether user is near bottom RIGHT BEFORE we add a new message so we
