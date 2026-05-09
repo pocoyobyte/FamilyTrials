@@ -522,22 +522,20 @@ export default function Chat() {
   }, [onlineUsers, user]);
 
   // ----- Phase 3: build the visible roster -----
-  // The sidebar renders: real online (admin first / self first) → persistent
-  // visible ghosts → ephemeral fillers, capped by the override count if set.
+  // The server hands us a pre-merged `online` array via the audience-aware
+  // snapshot. For non-admin viewers the array's entries are stripped to the
+  // public-facing shape (no `is_ghost`, no `is_ephemeral`). For admin viewers
+  // the entries carry `is_ghost: true` so the sidebar can decorate ghost
+  // rows. We just render whatever the server sent us — no client-side
+  // merging that could leak admin telemetry.
   const displayedOnlineList = useMemo(() => {
-    const realIds = new Set(sortedOnline.map((u) => u.id));
-    const realRows = sortedOnline.map((u) => ({ ...u }));
-    const visibleGhosts = (presenceSnapshot?.visible_ghosts || []).filter(
-      (g) => !realIds.has(g.id),
-    );
-    const fillers = presenceSnapshot?.ephemeral_fillers || [];
-    const all = [...realRows, ...visibleGhosts, ...fillers];
-    const cap = presenceSnapshot?.online_count;
-    if (typeof cap === "number" && cap >= 0 && all.length > cap) {
-      return all.slice(0, cap);
-    }
-    return all;
-  }, [sortedOnline, presenceSnapshot]);
+    const fromSnap = presenceSnapshot?.online;
+    if (Array.isArray(fromSnap)) return fromSnap;
+    // Fallback for the brief window between WS connect and first hello —
+    // show real online users only. No ghost decorations leak here because
+    // sortedOnline only contains real WS-connected users.
+    return sortedOnline;
+  }, [presenceSnapshot, sortedOnline]);
 
   const onlineCountDisplay =
     presenceSnapshot?.online_count ?? displayedOnlineList.length;

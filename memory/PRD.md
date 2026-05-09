@@ -20,6 +20,65 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 1 — auth + seeded admin + Main channel + WS chat (2026-05-09)
 ### Phase 2 — admin panel + channel CRUD + invite mgmt + member self-edit (2026-05-09)
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
+## Phase 3 follow-up — audience-aware snapshot + null-clear (2026-05-09) — verified
+
+### BLOCKER fix — non-admin clients no longer see admin telemetry
+- New helper `_serialize_snapshot_for(snap, is_admin)`:
+  - Admin: full snapshot (`online_count_override`, `online_count_real`,
+    `real_online_count`, `total_members_count_override`,
+    `total_members_count_real`, `visible_ghosts`, `ephemeral_fillers`,
+    pre-merged `online` array with `is_ghost`/`is_ephemeral` decorations).
+  - Non-admin: stripped to `{online_count, total_members_count, online}`
+    only. Each entry in `online` carries only the public-facing keys
+    (`id, username, tag, role, avatar_color, avatar_letter, avatar_url,
+    status`) — NO `is_ghost`, NO `is_ephemeral`.
+- `compute_presence_snapshot()` now also returns a pre-merged `online`
+  array (real online + visible ghosts + ephemeral fillers, capped to
+  `online_count`) so clients render straight from `snapshot.online`
+  without any client-side merging that could leak admin metadata.
+- New `manager.broadcast_split(admin_payload, member_payload)` and
+  `manager.broadcast_admin_only(payload)` helpers serialize per
+  recipient based on the connection's `role`.
+- Three audience-aware delivery points wired up:
+  1. `/api/settings/public` — GET serializes for the requester's role.
+  2. WS `hello` — serializes for the connecting user's role.
+  3. WS `settings_update` — `broadcast_presence_snapshot()` builds two
+     payloads and dispatches via `broadcast_split`.
+- `ghost_created` / `ghost_updated` / `ghost_deleted` events are now
+  `broadcast_admin_only` — non-admin clients learn about ghosts only
+  through the audience-stripped `settings_update` snapshot, where
+  ghost rows are indistinguishable from real users.
+- Ephemeral filler ids are now UUID-shaped
+  (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, sha256-derived from a
+  global seed) so members can't pattern-match a `eph-` namespace.
+
+### Smaller fix — explicit null clears overrides
+- `PATCH /api/settings {online_count_override: null}` (and same for
+  `total_members_count_override`) now actually clears. We use
+  `body.model_fields_set` to distinguish "field absent from body" from
+  "field explicitly set to None"; presence-and-None means clear.
+  `clear_online` / `clear_total` flags still work for back-compat.
+
+### Verification
+- 4/4 REST acceptance checks (admin GET full / non-admin GET stripped /
+  uuid-shaped fillers / null PATCH clears) — all passed via curl.
+- 5/5 WS acceptance checks (admin hello full, member hello stripped,
+  settings_update broadcast member-stripped, ghost_created admin-only,
+  member settings_update zero leaks of forbidden strings) — all passed
+  via a Python websockets script.
+- Forbidden-string scan on every member-shape payload returns `[]`
+  for: `is_ghost`, `is_ephemeral`, `online_count_override`,
+  `total_members_count_override`, `online_count_real`,
+  `total_members_count_real`, `real_online_count`,
+  `impersonated_by_user_id`, `visible_ghosts`, `ephemeral_fillers`.
+
+### Frontend
+- `Chat.jsx`'s `displayedOnlineList` now reads `presenceSnapshot.online`
+  directly. The legacy "merge sortedOnline + visible_ghosts +
+  ephemeral_fillers" branch is kept only as a 1-frame fallback before
+  the first hello arrives (and only includes real WS-connected users in
+  that case, so no ghost decorations leak).
+
 ## Phase 3 — Admin god-mode (2026-05-09) — verified
 
 ### Feature 1: Type-as-user (admin)

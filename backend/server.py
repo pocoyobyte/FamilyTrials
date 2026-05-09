@@ -496,7 +496,11 @@ def public_ghost(g: dict) -> dict:
 
 def _ephemeral_ghost(idx: int) -> dict:
     """Deterministic, non-persisted filler ghost. Same global seed for every
-    client so everyone agrees on the visible roster."""
+    client so everyone agrees on the visible roster. The id is a UUID-shaped
+    string derived from the seed so members can't pattern-match a ghost
+    namespace; the `is_ephemeral` flag is admin-internal only and gets
+    stripped by `_serialize_snapshot_for` before it reaches non-admin
+    clients."""
     seed = _stable_seed(EPHEMERAL_GHOST_SEED, str(idx))
     rng = random.Random(seed)
     adj = rng.choice(GHOST_USERNAME_ADJECTIVES)
@@ -504,8 +508,14 @@ def _ephemeral_ghost(idx: int) -> dict:
     suffix = rng.randrange(0, 1000)
     username = f"{adj}_{noun}_{suffix:03d}"
     color = AVATAR_COLORS[rng.randrange(len(AVATAR_COLORS))]
+    # Build a UUID-shaped id from the same seed (deterministic, opaque to
+    # clients). Format 8-4-4-4-12 hex digits.
+    digest = hashlib.sha256(
+        f"{EPHEMERAL_GHOST_SEED}|id|{idx}".encode("utf-8")
+    ).hexdigest()
+    fake_id = f"{digest[0:8]}-{digest[8:12]}-{digest[12:16]}-{digest[16:20]}-{digest[20:32]}"
     return {
-        "id": f"eph-{idx:04d}",
+        "id": fake_id,
         "username": username,
         "tag": f"{rng.randrange(1, 9999):04d}",
         "role": "member",
@@ -529,8 +539,10 @@ async def list_visible_ghosts() -> list[dict]:
 
 
 async def compute_presence_snapshot() -> dict:
-    """The single source of truth for the visible-online roster. Used by the
-    WS hello, /api/settings/public, and rebroadcast on any change."""
+    """Internal/admin-shape snapshot. The single source of truth used by the
+    WS hello, /api/settings/public, and rebroadcast on any change.
+    `_serialize_snapshot_for(snap, is_admin)` strips this down for non-admin
+    recipients before it leaves the server."""
     settings = await get_settings()
     real_online = manager.online_users()
     visible_ghosts_raw = await list_visible_ghosts()
@@ -560,6 +572,30 @@ async def compute_presence_snapshot() -> dict:
     filler_n = max(0, online_count - online_visible_real)
     fillers = [_ephemeral_ghost(i) for i in range(filler_n)]
 
+    # Pre-merge a roster ordered identically to what the frontend would build,
+    # so non-admin clients can render straight from `online` without having
+    # to know about the visible_ghosts/ephemeral_fillers split (those keys
+    # are stripped in the non-admin serialization).
+    real_ids = {u["id"] for u in real_online}
+    real_rows = []
+    for u in real_online:
+        # Non-ephemeral, non-ghost real-user row. Does not carry any flag
+        # that a non-admin viewer could use to distinguish it from a fake.
+        real_rows.append({
+            "id": u["id"],
+            "username": u["username"],
+            "tag": u.get("tag"),
+            "role": u.get("role", "member"),
+            "avatar_color": u.get("avatar_color"),
+            "avatar_letter": u.get("avatar_letter"),
+            "avatar_url": u.get("avatar_url"),
+            "status": u.get("status", "online"),
+        })
+    ghost_rows = [g for g in visible_ghosts if g["id"] not in real_ids]
+    online_full = real_rows + ghost_rows + fillers
+    if isinstance(online_count, int) and online_count >= 0 and len(online_full) > online_count:
+        online_full = online_full[:online_count]
+
     return {
         "online_count": online_count,
         "online_count_real": online_visible_real,
@@ -570,12 +606,59 @@ async def compute_presence_snapshot() -> dict:
         "total_members_count_override": total_override,
         "visible_ghosts": visible_ghosts,
         "ephemeral_fillers": fillers,
+        "online": online_full,
+    }
+
+
+# Roster-entry keys that a non-admin client must never see — they would let a
+# member trivially distinguish a fake user from a real one.
+_PUBLIC_ROSTER_KEYS = {
+    "id",
+    "username",
+    "tag",
+    "role",
+    "avatar_color",
+    "avatar_letter",
+    "avatar_url",
+    "status",
+}
+
+
+def _public_roster_entry(entry: dict) -> dict:
+    return {k: entry.get(k) for k in _PUBLIC_ROSTER_KEYS}
+
+
+def _serialize_snapshot_for(snap: dict, is_admin: bool) -> dict:
+    """Return the audience-appropriate view of a presence snapshot.
+
+    - Admin: full payload (override/real telemetry + decorated roster with
+      `is_ghost`/`is_ephemeral` flags so the admin UI can decorate ghosts).
+    - Non-admin: only the public-facing shape — `online_count`,
+      `total_members_count`, and `online` with stripped roster entries.
+      Crucially: NO `*_override`, NO `*_real`, NO `is_ghost`, NO
+      `is_ephemeral`, NO `visible_ghosts`/`ephemeral_fillers` keys."""
+    if is_admin:
+        return snap
+    return {
+        "online_count": snap["online_count"],
+        "total_members_count": snap["total_members_count"],
+        "online": [_public_roster_entry(e) for e in snap.get("online", [])],
     }
 
 
 async def broadcast_presence_snapshot() -> None:
+    """Push the latest snapshot to every connected client, with each
+    recipient getting the audience-appropriate shape."""
     snap = await compute_presence_snapshot()
-    await manager.broadcast({"type": "settings_update", "snapshot": snap})
+    admin_payload = {
+        "type": "settings_update",
+        "snapshot": _serialize_snapshot_for(snap, is_admin=True),
+    }
+    member_payload = {
+        "type": "settings_update",
+        "snapshot": _serialize_snapshot_for(snap, is_admin=False),
+    }
+    await manager.broadcast_split(admin_payload, member_payload)
 
 
 class ConnectionManager:
@@ -615,6 +698,39 @@ class ConnectionManager:
         dead: list[tuple[str, WebSocket]] = []
         # snapshot to avoid mutation during iteration
         for uid, sockets in list(self._sockets.items()):
+            for ws in list(sockets):
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    dead.append((uid, ws))
+        for uid, ws in dead:
+            await self.disconnect(ws, uid)
+
+    async def broadcast_split(
+        self, admin_payload: dict, member_payload: dict
+    ) -> None:
+        """Send `admin_payload` to admin connections and `member_payload`
+        to everyone else. Audience-aware delivery for snapshots that carry
+        admin-only telemetry."""
+        dead: list[tuple[str, WebSocket]] = []
+        for uid, sockets in list(self._sockets.items()):
+            user = self._users.get(uid) or {}
+            payload = admin_payload if user.get("role") == "admin" else member_payload
+            for ws in list(sockets):
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    dead.append((uid, ws))
+        for uid, ws in dead:
+            await self.disconnect(ws, uid)
+
+    async def broadcast_admin_only(self, payload: dict) -> None:
+        """Send `payload` only to connections whose user has role=admin."""
+        dead: list[tuple[str, WebSocket]] = []
+        for uid, sockets in list(self._sockets.items()):
+            user = self._users.get(uid) or {}
+            if user.get("role") != "admin":
+                continue
             for ws in list(sockets):
                 try:
                     await ws.send_json(payload)
@@ -1629,7 +1745,9 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
         "type": "hello",
         "user": public_user(user),
         "online": manager.online_users(),
-        "snapshot": snapshot,
+        "snapshot": _serialize_snapshot_for(
+            snapshot, is_admin=user.get("role") == "admin"
+        ),
     })
 
     if became_online:
@@ -1714,14 +1832,21 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
 
 
 @api_router.get("/settings/public")
-async def settings_public(_: dict = Depends(get_current_user)):
-    return await compute_presence_snapshot()
+async def settings_public(current_user: dict = Depends(get_current_user)):
+    snap = await compute_presence_snapshot()
+    return _serialize_snapshot_for(snap, is_admin=current_user.get("role") == "admin")
 
 
 @api_router.patch("/settings")
 async def settings_patch(body: SettingsPatch, _: dict = Depends(require_admin)):
     update: dict = {}
-    if body.clear_online:
+    fields_set = body.model_fields_set
+    # Explicit `null` in the body must clear the override; Pydantic
+    # `exclude_unset` distinguishes "field absent from body" (not in
+    # `model_fields_set`) from "field explicitly set to None".
+    if body.clear_online or (
+        "online_count_override" in fields_set and body.online_count_override is None
+    ):
         update["online_count_override"] = None
     elif body.online_count_override is not None:
         if body.online_count_override < 0 or body.online_count_override > 100000:
@@ -1729,7 +1854,10 @@ async def settings_patch(body: SettingsPatch, _: dict = Depends(require_admin)):
                 status_code=400, detail="online_count_override out of range"
             )
         update["online_count_override"] = int(body.online_count_override)
-    if body.clear_total:
+    if body.clear_total or (
+        "total_members_count_override" in fields_set
+        and body.total_members_count_override is None
+    ):
         update["total_members_count_override"] = None
     elif body.total_members_count_override is not None:
         if body.total_members_count_override < 0 or body.total_members_count_override > 100000:
@@ -1743,8 +1871,15 @@ async def settings_patch(body: SettingsPatch, _: dict = Depends(require_admin)):
             {"id": SETTINGS_DOC_ID}, {"$set": update}, upsert=True
         )
     snap = await compute_presence_snapshot()
-    await manager.broadcast({"type": "settings_update", "snapshot": snap})
-    return snap
+    # Audience-aware broadcast: admins receive the full telemetry payload,
+    # everyone else gets only the public-facing shape.
+    await manager.broadcast_split(
+        {"type": "settings_update", "snapshot": _serialize_snapshot_for(snap, True)},
+        {"type": "settings_update", "snapshot": _serialize_snapshot_for(snap, False)},
+    )
+    # The HTTP caller is the admin who made the change, so return the full
+    # admin-shape snapshot here.
+    return _serialize_snapshot_for(snap, True)
 
 
 # ---------- Ghosts ---------- #
@@ -1830,7 +1965,11 @@ async def create_ghost(body: GhostCreate, _: dict = Depends(require_admin)):
     doc = _build_ghost_doc(body.model_dump())
     await db.users.insert_one(doc)
     out = _ghost_out(doc)
-    await manager.broadcast({"type": "ghost_created", "ghost": out})
+    # `ghost_*` events expose the ghost concept itself — admin-only by design.
+    # Non-admin clients learn about ghosts implicitly through the audience-
+    # serialized `settings_update` snapshot, where ghost rows are
+    # indistinguishable from real users.
+    await manager.broadcast_admin_only({"type": "ghost_created", "ghost": out})
     await broadcast_presence_snapshot()
     return out
 
@@ -1874,7 +2013,9 @@ async def bulk_create_ghosts(body: GhostBulkCreate, _: dict = Depends(require_ad
     if docs:
         await db.users.insert_many([{**d} for d in docs])
         for d in docs:
-            await manager.broadcast({"type": "ghost_created", "ghost": _ghost_out(d)})
+            await manager.broadcast_admin_only(
+                {"type": "ghost_created", "ghost": _ghost_out(d)}
+            )
         await broadcast_presence_snapshot()
     return {"created": [_ghost_out(d) for d in docs], "errors": errors}
 
@@ -1933,7 +2074,7 @@ async def patch_ghost(
         {"id": ghost_id}, {"_id": 0, "password_hash": 0}
     )
     out = _ghost_out(fresh)
-    await manager.broadcast({"type": "ghost_updated", "ghost": out})
+    await manager.broadcast_admin_only({"type": "ghost_updated", "ghost": out})
     await broadcast_presence_snapshot()
     return out
 
@@ -1946,7 +2087,9 @@ async def delete_ghost(ghost_id: str, _: dict = Depends(require_admin)):
     if not target:
         raise HTTPException(status_code=404, detail="Ghost not found")
     await db.users.delete_one({"id": ghost_id})
-    await manager.broadcast({"type": "ghost_deleted", "ghost_id": ghost_id})
+    await manager.broadcast_admin_only(
+        {"type": "ghost_deleted", "ghost_id": ghost_id}
+    )
     await broadcast_presence_snapshot()
     return {"ok": True}
 
