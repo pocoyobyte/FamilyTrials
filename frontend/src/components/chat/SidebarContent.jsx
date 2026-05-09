@@ -113,7 +113,7 @@ export default function SidebarContent({ onlineUsers, currentUser, onLogout }) {
           </div>
         )}
 
-        <div className="px-3 pb-4">
+        <div className="px-3 pb-14">
           <ProfileAction
             testid="profile-set-status-btn"
             icon={CircleDot}

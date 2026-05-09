@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useAuth } from "@/context/AuthContext";
 import { api, wsUrl } from "@/lib/api";
 import Header from "@/components/chat/Header";
@@ -206,6 +206,10 @@ export default function Chat() {
           data-testid="chat-sidebar-mobile"
           className="w-[320px] max-w-[85vw] border-neutral-800 bg-neutral-950 p-0 text-neutral-50 sm:max-w-[85vw]"
         >
+          <SheetTitle className="sr-only">Profile and online users</SheetTitle>
+          <SheetDescription className="sr-only">
+            View who is online and access your profile actions.
+          </SheetDescription>
           <SidebarContent
             onlineUsers={sortedOnline}
             currentUser={user}
