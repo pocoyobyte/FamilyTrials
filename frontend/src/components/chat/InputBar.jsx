@@ -206,29 +206,27 @@ export default function InputBar({
           submit();
         }}
         data-testid="chat-input-form"
-        className={`flex items-end gap-2 rounded-xl border bg-neutral-900 px-3 py-2 transition-colors ${
+        className={`flex items-center gap-2 rounded-xl border bg-neutral-900 px-3 py-2 transition-colors ${
           impersonating
             ? "border-amber-500/40 ring-1 ring-amber-500/30"
             : "border-neutral-800"
         }`}
       >
         {showIdentityPicker && selfUser && (
-          <div className="mb-1 flex items-center">
-            <IdentityPicker
-              selfUser={selfUser}
-              impersonateAs={impersonateAs}
-              onChange={onChangeImpersonate}
-              typeable={typeable}
-              recentIds={recentTypeAsIds}
-              channelRecentIds={channelRecentAuthorIds}
-            />
-          </div>
+          <IdentityPicker
+            selfUser={selfUser}
+            impersonateAs={impersonateAs}
+            onChange={onChangeImpersonate}
+            typeable={typeable}
+            recentIds={recentTypeAsIds}
+            channelRecentIds={channelRecentAuthorIds}
+          />
         )}
         <button
           type="button"
           data-testid="chat-input-plus-btn"
           aria-label="add (coming soon)"
-          className="cursor-pointer mb-1 rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
+          className="cursor-pointer shrink-0 rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
         >
           <Plus className="h-5 w-5" />
         </button>
@@ -257,7 +255,7 @@ export default function InputBar({
           type="button"
           data-testid="chat-input-emoji-btn"
           aria-label="emoji (coming soon)"
-          className="cursor-pointer mb-1 rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
+          className="cursor-pointer shrink-0 rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
         >
           <Smile className="h-5 w-5" />
         </button>
@@ -266,7 +264,7 @@ export default function InputBar({
           data-testid="chat-input-send-btn"
           aria-label="send"
           disabled={disabled || !text.trim()}
-          className="cursor-pointer mb-1 rounded-md bg-indigo-500 p-2 text-white transition-colors hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+          className="cursor-pointer shrink-0 rounded-md bg-indigo-500 p-2 text-white transition-colors hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <SendHorizontal className="h-4 w-4" />
         </button>

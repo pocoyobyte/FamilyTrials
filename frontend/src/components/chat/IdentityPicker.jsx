@@ -120,12 +120,13 @@ export default function IdentityPicker({
           type="button"
           data-testid="identity-picker-trigger"
           data-impersonating={impersonateAs ? "true" : "false"}
-          className={`cursor-pointer flex items-center gap-2 rounded-full border px-2 py-1 text-xs transition-colors ${
-            impersonateAs
-              ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15"
-              : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:bg-neutral-800"
-          }`}
+          title={`Type as ${display.username}${display.tag ? ` #${display.tag}` : ""}`}
           aria-label="choose identity to type as"
+          className={`cursor-pointer flex h-[30px] shrink-0 items-center gap-1.5 rounded-md px-2.5 transition-colors ${
+            impersonateAs
+              ? "bg-amber-500/10 text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-500/15"
+              : "bg-neutral-800/50 text-neutral-300 opacity-90 hover:bg-neutral-800 hover:opacity-100"
+          }`}
         >
           <Avatar
             letter={display.avatar_letter}
@@ -133,11 +134,14 @@ export default function IdentityPicker({
             url={display.avatar_url}
             size="xs"
           />
-          <span className="max-w-[10ch] truncate text-[12px] font-semibold">
+          {/* Username + tag collapse to icon-only on narrow viewports so the
+              composer row doesn't crowd the input. Tooltip carries the
+              identity for that case. */}
+          <span className="hidden max-w-[10ch] truncate text-[12px] font-semibold leading-none sm:inline">
             {display.username}
           </span>
           {display.tag && (
-            <span className="hidden text-[10px] text-neutral-500 sm:inline">
+            <span className="hidden text-[10px] font-normal leading-none text-neutral-500 sm:inline">
               #{display.tag}
             </span>
           )}
