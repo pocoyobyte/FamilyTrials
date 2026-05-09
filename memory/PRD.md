@@ -20,7 +20,25 @@ ghosts) NOT YET STARTED — currently still in Phase 2.5.
 ### Phase 1 — auth + seeded admin + Main channel + WS chat (2026-05-09)
 ### Phase 2 — admin panel + channel CRUD + invite mgmt + member self-edit (2026-05-09)
 ### Phase 2.5 — markdown, avatars, mentions, bulk users, cursor polish (2026-05-09)
-### Phase 2.5 polish (this round, 2026-05-09)
+### Phase 2.5 polish round 3 (2026-05-09) — verified
+- **BUG-1 chat layout cutoff (P0)** — single shrink-0 wrapper around header,
+  scroll host has `[scroll-padding-top:4rem]`. Visual + Playwright confirm no
+  header/input occlusion on 1920px and 375px.
+- **BUG-2 live avatars (P0)** — `Message.jsx` resolves author via
+  `lookupUser(message.user_id)` from a running `userMap` patched on every WS
+  `profile_update`. Cross-browser smoke: Browser A logged in as Hero sees
+  Browser B's member message avatar swap from amber/L → indigo/Z within <2s of
+  PATCH `/api/users/{id}` with no page refresh. Snapshot fields kept as fallback
+  for deleted users.
+- **BUG-3 instant @-mention (P0)** — `Chat.jsx` prefetches
+  `/api/users/mentionable?channel_id&limit=200` once per channel switch and on
+  WS events. `InputBar.jsx` filters client-side. Playwright: popover opens in
+  34ms after `@`, 0 network calls per keystroke.
+- **BUG-4 toast X (P1)** — CSS forces `[data-close-button]` to
+  `right:-8px; top:-8px; left:auto; opacity:1 !important`. Computed-style
+  assertions pass on Hero "Appearance" toast.
+
+### Phase 2.5 polish (round 1+2, 2026-05-09)
 
 **Fix 1 — markdown trimmed** to ONLY `**bold**` + `*italic*` + newlines + @mentions.
 `MarkdownText` replaced by `MessageBody` (custom inline parser, no react-markdown).
