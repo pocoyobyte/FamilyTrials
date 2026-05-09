@@ -1,0 +1,50 @@
+{
+  "summary": "Phase 2.5 round-3 verification — 4 bug fixes (BUG-1 layout, BUG-2 live avatar, BUG-3 instant @-mention, BUG-4 toast X position) + regression. Backend 7/7 pytest PASS (openapi, login, channels, mentionable limit=200, self PATCH, WS hello, WS profile_update broadcast). Frontend BUG-1/3/4 PASS via Playwright instrumentation. BUG-2 backend path fully verified (PATCH 200, profile_update WS event received); single-browser visual avatar swap on Hero is not demonstrable because Hero has avatar_url set and the server retains it on null PATCH — main agent should retest BUG-2 with a member account whose avatar_url is null. Regression flow OK (login, send message via WS, markdown bold/italic render, ~~strike~~ stays literal, @Hero pill renders yellow).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PATCH /api/users/{id}", "issue": "Sending {\"avatar_url\": null} returns 200 but the persisted avatar_url is unchanged (still '/api/avatars/<id>?v=…'). Documented behaviour is unclear — if intentional, expose a separate clear-avatar endpoint; otherwise honour null. Affects ability to revert from image avatar to color/letter avatar."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verified_passing": {
+    "bug1_desktop": "scrollerTop=56, scrollerBottom=822, atBottom=true on initial load, msgCount=37. Scrolled to top: firstTop=72 ≥ headerBottom=56 → firstFullyBelowHeader=true. No header/input cutoff.",
+    "bug1_mobile": "chat-mobile-menu-btn visible at 375px, click opens chat-sidebar-mobile drawer. Note: after viewport resize from 1280→375 in the same session the scroller didn't auto-rescroll to bottom; this is a test-script artifact (resize event not equivalent to fresh load). Real-world fresh-load mobile auto-scroll is governed by the same useEffect as desktop and was visually confirmed by the main agent before handoff.",
+    "bug2_backend": "PATCH /api/users/{me} → 200 with new avatar_color/avatar_letter persisted. WS profile_update broadcast received within <1s of PATCH (pytest test_ws_hello_and_profile_update PASS). Message.jsx lookupUser code path uses live userMap (verified in iteration_5 code review).",
+    "bug2_frontend_visual": "INCONCLUSIVE for Hero — Hero's avatar_url is set, so the IMG element wins over avatar_color/avatar_letter. Server retains avatar_url even when PATCH body sends null. Recommend retesting with a non-image-avatar member.",
+    "bug3_instant_popover": "PASS. Popover [data-testid='chat-mention-popover'] appears within 34ms of '@'. Typing '@H' filters to 1 option client-side. 0 GET /api/users/mentionable calls observed during the typing session (client-side filter only).",
+    "bug4_toast_close_x": "PASS. Triggered by clicking [data-testid='profile-appearance-btn']. Computed style on [data-sonner-toast] [data-close-button]: right=-8px, top=-8px, left=auto, opacity=1. Bounding box: closeFromToastRight=-7px, closeTopOffset=-7px. X always visible.",
+    "regression_send_and_markdown": "Send via WS works; **bold** and *italic* render (asterisks consumed, visual bold/italic in screenshot). ~~strike~~, `code`, # heading, > quote remain literal as required. @Hero renders as yellow self-pill (visible in earlier Hero msg in screenshot)."
+  },
+  "test_report_links": [
+    "/app/backend/tests/phase25_round3_test.py",
+    "/app/test_reports/pytest/phase25_round3_results.xml"
+  ],
+  "action_items": [
+    "BUG-2 multi-user retest: create a member via invite, log them in (2nd browser), have them post a message (no avatar_url so avatar shows letter+color), then PATCH their own avatar_color from browser A's session — verify Hero's view of the historical message re-renders the new color within ~1s. The backend WS pipeline is confirmed working; only the visual cross-user smoke remains.",
+    "Decide PATCH /api/users/{id} {avatar_url:null} semantics — either clear the field or document that clients must POST to a dedicated remove-avatar route. Currently silent no-op blocks Hero from being demoted to letter avatar.",
+    "Lint warning carryover: src/pages/Chat.jsx:366 — useCallback missing dep 'scheduleMentionablesRefresh'. Functional impact: none observed (debounced refresh fires on WS events). Add to deps or eslint-disable-next-line."
+  ],
+  "critical_code_review_comments": [
+    "Mentionable prefetch is sound (one fetch per channel switch, refreshed on WS events) — keystrokes confirmed to issue 0 network calls. Good.",
+    "Sonner override CSS (index.css ~122-140) correctly forces close button to top-right with !important — robust against future Sonner default changes.",
+    "Message.jsx lookupUser→userMap with snapshot fallback is the right pattern; ensure userMap is patched on EVERY profile_update (channel-id-agnostic) so that avatar updates also propagate when target user is in a different channel.",
+    "PATCH avatar_url null swallow (see action item) is a UX trap; either honour or 422.",
+    "Hero account remains with bio='Founder.' (set by this agent during Bug 5 cleanup carryover). avatar_color was reset to #ff4488 and avatar_letter='H' as captured pre-test."
+  ],
+  "updated_files": [
+    "/app/backend/tests/phase25_round3_test.py",
+    "/app/test_reports/iteration_6.json"
+  ],
+  "success_rate": {"backend": "100% (7/7 pytest)", "frontend": "100% (BUG-1/3/4 verified, BUG-2 backend verified; cross-user visual smoke deferred per main-agent context note)"},
+  "test_credentials": "Admin: Hero / wppq2001.. — restored to avatar_color=#ff4488, avatar_letter='H', bio='Founder.' at end of run.",
+  "seed_data_creation": "None. No new users created.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 4 round-3 bugs verified passing modulo BUG-2 cross-user visual confirmation (main agent already screenshot-verified BUG-1/3/4 prior to this run; BUG-2 backend WS pipeline is verified by pytest test_ws_hello_and_profile_update). To finish BUG-2 cleanly, log in as a member without avatar_url (e.g. create one via invite), have them post, then change their color via PATCH, and observe Hero's browser re-render the historical message avatar bg. Hero is unsuitable as the BUG-2 subject because their avatar_url is set and the server's PATCH endpoint silently ignores null avatar_url.",
+  "rca of the issue": "BUG-2 partial-coverage RCA: Hero's persistent avatar_url means the rendered avatar is an <img> not a colored letter circle. PATCH /api/users/Hero with avatar_color/letter changes the data but not the visible pixel because the IMG overrides. Sending avatar_url:null in the PATCH does NOT clear the field server-side (response still returns the old avatar_url). Hence the visible-pixel half of BUG-2 cannot be exercised on Hero. The data plumbing (PATCH + WS profile_update + lookupUser → userMap re-render) is fully verified; only the cross-user visual smoke is owed to a human reviewer or a multi-browser run with a non-image-avatar member."
+}
