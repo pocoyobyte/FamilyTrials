@@ -36,7 +36,9 @@ export default function Chat() {
   const [panel, setPanel] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [channelUnreadCounts, setChannelUnreadCounts] = useState({});
   const [scrollToId, setScrollToId] = useState(null);
+  const [replyTo, setReplyTo] = useState(null);
   // Channel-scoped @-mention suggestions, prefetched once per channel and
   // refreshed in the background on relevant WS events. The popover always
   // serves from this cache so it opens instantly with zero network latency.
@@ -133,7 +135,15 @@ export default function Chat() {
       params.set("channel_id", activeChannelIdRef.current);
       params.set("limit", "200");
       const { data } = await api.get(`/users/mentionable?${params}`);
-      setMentionables(data || []);
+      const rows = data || [];
+      setMentionables(rows);
+      setUserMap((prev) => {
+        const next = { ...prev };
+        for (const u of rows) {
+          if (u?.id) next[u.id] = { ...next[u.id], ...u };
+        }
+        return next;
+      });
     } catch {
       // ignore — popover will still open with whatever is cached
     }
@@ -185,6 +195,47 @@ export default function Chat() {
     });
   }, []);
 
+  const mergeMessagesIntoChannel = useCallback(
+    (channelId, incoming) => {
+      const rows = (Array.isArray(incoming) ? incoming : [incoming]).filter(Boolean);
+      if (!channelId || !rows.length) return;
+      ingestMessageAuthors(rows);
+      setMessagesByChannel((prev) => {
+        const list = prev[channelId] || [];
+        const byId = new Map(list.map((m) => [m.id, m]));
+        let changed = false;
+
+        for (const row of rows) {
+          if (!byId.has(row.id)) changed = true;
+          byId.set(row.id, { ...byId.get(row.id), ...row });
+        }
+
+        if (!changed) return prev;
+        const nextList = Array.from(byId.values()).sort((a, b) =>
+          String(a.created_at || "").localeCompare(String(b.created_at || "")),
+        );
+        return { ...prev, [channelId]: nextList };
+      });
+    },
+    [ingestMessageAuthors],
+  );
+
+  const ensureChannelMessages = useCallback(
+    async (channelId) => {
+      if (!channelId || messagesByChannel[channelId]) return;
+      try {
+        const { data } = await api.get(`/channels/${channelId}/messages`);
+        setMessagesByChannel((prev) =>
+          prev[channelId] ? prev : { ...prev, [channelId]: data },
+        );
+        ingestMessageAuthors(data);
+      } catch {
+        // ignore
+      }
+    },
+    [messagesByChannel, ingestMessageAuthors],
+  );
+
   // ----- Load messages for the active channel -----
   useEffect(() => {
     if (!activeChannelId) return;
@@ -230,6 +281,10 @@ export default function Chat() {
   useEffect(() => {
     wasNearBottomRef.current = true;
     if (!activeChannelId) return;
+    setChannelUnreadCounts((prev) => {
+      if (!prev[activeChannelId]) return prev;
+      return { ...prev, [activeChannelId]: 0 };
+    });
     // RAF-after-RAF so layout has measured before we scroll
     requestAnimationFrame(() => requestAnimationFrame(() => scrollToBottom("auto")));
   }, [activeChannelId, scrollToBottom]);
@@ -307,12 +362,19 @@ export default function Chat() {
           break;
         case "message": {
           const m = data.message;
-          recordScrollState();
+          const isActiveMessage = m.channel_id === activeChannelIdRef.current;
+          if (isActiveMessage) recordScrollState();
           setMessagesByChannel((prev) => {
             const list = prev[m.channel_id] || [];
             if (list.some((x) => x.id === m.id)) return prev;
             return { ...prev, [m.channel_id]: [...list, m] };
           });
+          if (!isActiveMessage && m.user_id !== user?.id) {
+            setChannelUnreadCounts((prev) => ({
+              ...prev,
+              [m.channel_id]: (prev[m.channel_id] || 0) + 1,
+            }));
+          }
           ingestMessageAuthors([m]);
           break;
         }
@@ -348,6 +410,11 @@ export default function Chat() {
             delete next[deletedId];
             return next;
           });
+          setChannelUnreadCounts((prev) => {
+            const next = { ...prev };
+            delete next[deletedId];
+            return next;
+          });
           if (activeChannelIdRef.current === deletedId) {
             setActiveChannelId(null);
             toast.message("This channel was deleted. Switched to Main.");
@@ -357,6 +424,7 @@ export default function Chat() {
         }
         case "channel_cleared":
           setMessagesByChannel((prev) => ({ ...prev, [data.channel_id]: [] }));
+          setChannelUnreadCounts((prev) => ({ ...prev, [data.channel_id]: 0 }));
           break;
         case "user_banned":
           if (user?.id === data.user_id) {
@@ -428,9 +496,11 @@ export default function Chat() {
 
   // ----- Send message -----
   const sendMessage = useCallback(
-    async (text) => {
+    async (input) => {
       const ch = channels.find((c) => c.id === activeChannelId);
       if (!ch) return;
+      const text = typeof input === "string" ? input : input?.text || "";
+      const attachment = typeof input === "object" ? input?.attachment : null;
       // Always assume "user posted" → scroll to bottom on next render
       wasNearBottomRef.current = true;
       const impId = impersonateAs?.id || null;
@@ -454,12 +524,17 @@ export default function Chat() {
       if (ws && ws.readyState === WebSocket.OPEN) {
         const frame = { type: "send", channel_id: ch.id, text };
         if (impId) frame.impersonate_user_id = impId;
+        if (attachment) frame.attachment = attachment;
+        if (replyTo?.id) frame.reply_to_id = replyTo.id;
         ws.send(JSON.stringify(frame));
+        setReplyTo(null);
         return;
       }
       try {
         const body = { text };
         if (impId) body.impersonate_user_id = impId;
+        if (attachment) body.attachment = attachment;
+        if (replyTo?.id) body.reply_to_id = replyTo.id;
         const { data } = await api.post(`/channels/${ch.id}/messages`, body);
         setMessagesByChannel((prev) => {
           const list = prev[ch.id] || [];
@@ -467,11 +542,12 @@ export default function Chat() {
           return { ...prev, [ch.id]: [...list, data] };
         });
         ingestMessageAuthors([data]);
+        setReplyTo(null);
       } catch (err) {
         toast.error(err?.response?.data?.detail || "Could not send");
       }
     },
-    [channels, activeChannelId, impersonateAs, ingestMessageAuthors],
+    [channels, activeChannelId, impersonateAs, ingestMessageAuthors, replyTo],
   );
 
   const handleLogout = useCallback(async () => {
@@ -515,19 +591,24 @@ export default function Chat() {
         prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
       );
       setUnreadCount((c) => Math.max(0, c - 1));
-      if (!messagesByChannel[n.channel_id]) {
-        try {
-          const { data } = await api.get(`/channels/${n.channel_id}/messages`);
-          setMessagesByChannel((prev) => ({ ...prev, [n.channel_id]: data }));
-          ingestMessageAuthors(data);
-        } catch {
-          // ignore
-        }
-      }
+      await ensureChannelMessages(n.channel_id);
+      setChannelUnreadCounts((prev) => ({ ...prev, [n.channel_id]: 0 }));
       setActiveChannelId(n.channel_id);
       setTimeout(() => setScrollToId(n.message_id), 80);
     },
-    [messagesByChannel, ingestMessageAuthors],
+    [ensureChannelMessages],
+  );
+
+  const jumpToSearchResult = useCallback(
+    async (message) => {
+      if (!message?.id || !message.channel_id) return;
+      await ensureChannelMessages(message.channel_id);
+      mergeMessagesIntoChannel(message.channel_id, message);
+      setChannelUnreadCounts((prev) => ({ ...prev, [message.channel_id]: 0 }));
+      setActiveChannelId(message.channel_id);
+      setTimeout(() => setScrollToId(message.id), 80);
+    },
+    [ensureChannelMessages, mergeMessagesIntoChannel],
   );
 
   const handleNotificationsLoaded = useCallback((items, count) => {
@@ -541,17 +622,17 @@ export default function Chat() {
   // its messages are loaded, and (c) trigger a scroll to the message.
   // We only run once per (location.search, channels.length) so a manual
   // channel switch later doesn't get re-overridden by stale params.
-  const audotJumpHandledRef = useRef("");
+  const auditJumpHandledRef = useRef("");
   useEffect(() => {
     if (!channels.length) return;
     const search = location.search || "";
-    if (audotJumpHandledRef.current === search) return;
+    if (auditJumpHandledRef.current === search) return;
     const params = new URLSearchParams(search);
     const ch = params.get("channel");
     const msgId = params.get("jump");
     if (!ch || !msgId) return;
     if (!channels.find((c) => c.id === ch)) return;
-    audotJumpHandledRef.current = search;
+    auditJumpHandledRef.current = search;
     (async () => {
       if (!messagesByChannel[ch]) {
         try {
@@ -732,12 +813,16 @@ export default function Chat() {
               onSwitchChannel={(id) => {
                 setActiveChannelId(id);
                 setScrollToId(null);
+                setReplyTo(null);
+                setChannelUnreadCounts((prev) => ({ ...prev, [id]: 0 }));
               }}
               isAdmin={isAdmin}
               notifications={notifications}
               unreadCount={unreadCount}
+              channelUnreadCounts={channelUnreadCounts}
               onNotificationsLoaded={handleNotificationsLoaded}
               onJumpToNotification={jumpToNotification}
+              onJumpToSearchResult={jumpToSearchResult}
             />
           </div>
         </div>
@@ -755,6 +840,7 @@ export default function Chat() {
             mentionLookup={mentionLookup}
             scrollToId={scrollToId}
             onScrolledTo={() => setScrollToId(null)}
+            onReply={(message) => setReplyTo(message)}
           />
         </div>
 
@@ -788,6 +874,8 @@ export default function Chat() {
             typeable={typeable}
             recentTypeAsIds={recentTypeAsIds}
             channelRecentAuthorIds={channelRecentAuthorIds}
+            replyTo={replyTo}
+            onCancelReply={() => setReplyTo(null)}
           />
         </div>
       </div>

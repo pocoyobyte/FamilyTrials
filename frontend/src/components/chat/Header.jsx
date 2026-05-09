@@ -1,7 +1,7 @@
 import React from "react";
-import { Search } from "lucide-react";
 import ChannelSwitcher from "@/components/chat/ChannelSwitcher";
 import BellMenu from "@/components/chat/BellMenu";
+import MessageSearch from "@/components/chat/MessageSearch";
 
 export default function Header({
   channels = [],
@@ -10,9 +10,13 @@ export default function Header({
   isAdmin,
   notifications,
   unreadCount,
+  channelUnreadCounts,
   onNotificationsLoaded,
   onJumpToNotification,
+  onJumpToSearchResult,
 }) {
+  const activeChannel = channels.find((c) => c.id === activeChannelId);
+
   return (
     <div
       data-testid="chat-header"
@@ -36,18 +40,16 @@ export default function Header({
           activeId={activeChannelId}
           onSwitch={onSwitchChannel}
           isAdmin={isAdmin}
+          unreadCounts={channelUnreadCounts}
         />
       </div>
 
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          data-testid="chat-header-search-btn"
-          aria-label="search (coming soon)"
-          className="cursor-pointer rounded-md p-2 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100"
-        >
-          <Search className="h-5 w-5" />
-        </button>
+        <MessageSearch
+          activeChannelId={activeChannelId}
+          activeChannelName={activeChannel?.name}
+          onJump={onJumpToSearchResult}
+        />
         <BellMenu
           notifications={notifications}
           unreadCount={unreadCount}

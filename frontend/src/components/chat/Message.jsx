@@ -1,6 +1,9 @@
 import React from "react";
+import { Copy, Reply } from "lucide-react";
+import { toast } from "sonner";
 import Avatar from "@/components/chat/Avatar";
 import MessageBody from "@/components/chat/MessageBody";
+import MessageMedia from "@/components/chat/MessageMedia";
 import UserPopover from "@/components/chat/UserPopover";
 
 function formatTime(iso) {
@@ -21,7 +24,13 @@ function formatTime(iso) {
  * snapshot fields stored on the message itself — preserving deleted-user
  * rendering exactly as it was.
  */
-export default function Message({ message, currentUserId, lookupUser, mentionLookup }) {
+export default function Message({
+  message,
+  currentUserId,
+  lookupUser,
+  mentionLookup,
+  onReply,
+}) {
   const mentionsMe =
     Array.isArray(message.mentioned_user_ids) &&
     message.mentioned_user_ids.includes(currentUserId);
@@ -69,6 +78,26 @@ export default function Message({ message, currentUserId, lookupUser, mentionLoo
         </button>
       </UserPopover>
       <div className="min-w-0 flex-1">
+        {message.reply_to && (
+          <button
+            type="button"
+            data-testid="chat-message-reply-preview"
+            onClick={() => {
+              const el = document.querySelector(`[data-message-id="${message.reply_to.id}"]`);
+              el?.scrollIntoView({ behavior: "smooth", block: "center" });
+              el?.classList.add("animate-mention-pulse");
+              window.setTimeout(() => el?.classList.remove("animate-mention-pulse"), 1600);
+            }}
+            className="mb-1 flex max-w-full items-center gap-2 rounded-md border-l-2 border-neutral-700 bg-neutral-950/50 px-2 py-1 text-left text-xs text-neutral-500 transition-colors hover:border-indigo-400 hover:text-neutral-300"
+          >
+            <span className="font-medium text-neutral-400">
+              @{message.reply_to.username_snapshot}
+            </span>
+            <span className="truncate">
+              {message.reply_to.text || (message.reply_to.attachment ? "image" : "message")}
+            </span>
+          </button>
+        )}
         <div className="flex items-baseline gap-2">
           <UserPopover user={popoverUser}>
             <button
@@ -81,14 +110,45 @@ export default function Message({ message, currentUserId, lookupUser, mentionLoo
             </button>
           </UserPopover>
           <span className="text-xs text-neutral-500">{formatTime(message.created_at)}</span>
+          <div className="ml-auto flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              data-testid="chat-message-reply-btn"
+              aria-label="reply"
+              onClick={() => onReply?.(message)}
+              className="cursor-pointer rounded p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+            >
+              <Reply className="h-3.5 w-3.5" />
+            </button>
+            {message.text && (
+              <button
+                type="button"
+                aria-label="copy message"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(message.text);
+                    toast.success("Copied");
+                  } catch {
+                    toast.error("Could not copy");
+                  }
+                }}
+                className="cursor-pointer rounded p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
-        <div data-testid="chat-message-text" className="mt-0.5 break-words">
-          <MessageBody
-            text={message.text}
-            currentUserId={currentUserId}
-            mentionLookup={mentionLookup}
-          />
-        </div>
+        {message.text && (
+          <div data-testid="chat-message-text" className="mt-0.5 break-words">
+            <MessageBody
+              text={message.text}
+              currentUserId={currentUserId}
+              mentionLookup={mentionLookup}
+            />
+          </div>
+        )}
+        <MessageMedia attachment={message.attachment} />
       </div>
     </div>
   );

@@ -14,13 +14,23 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 
-export default function ChannelSwitcher({ channels, activeId, onSwitch, isAdmin }) {
+export default function ChannelSwitcher({
+  channels,
+  activeId,
+  onSwitch,
+  isAdmin,
+  unreadCounts = {},
+}) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [readonly, setReadonly] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const active = channels.find((c) => c.id === activeId) || channels[0];
+  const totalUnread = Object.entries(unreadCounts).reduce(
+    (sum, [id, count]) => (id === activeId ? sum : sum + (count || 0)),
+    0,
+  );
 
   useEffect(() => {
     if (!open) {
@@ -72,6 +82,14 @@ export default function ChannelSwitcher({ channels, activeId, onSwitch, isAdmin 
               className="ml-1 h-3.5 w-3.5 text-amber-400"
             />
           )}
+          {totalUnread > 0 && (
+            <span
+              data-testid="chat-channel-unread-total"
+              className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-500 px-1 text-[10px] font-bold text-white"
+            >
+              {totalUnread > 99 ? "99+" : totalUnread}
+            </span>
+          )}
           <ChevronDown className="ml-0.5 h-4 w-4 text-neutral-500 transition-transform group-data-[state=open]:rotate-180" />
         </button>
       </DropdownMenuTrigger>
@@ -85,6 +103,7 @@ export default function ChannelSwitcher({ channels, activeId, onSwitch, isAdmin 
         </DropdownMenuLabel>
         {channels.map((c) => {
           const isActive = c.id === active?.id;
+          const unread = unreadCounts[c.id] || 0;
           return (
             <DropdownMenuItem
               key={c.id}
@@ -110,6 +129,14 @@ export default function ChannelSwitcher({ channels, activeId, onSwitch, isAdmin 
               >
                 {c.name}
               </span>
+              {unread > 0 && !isActive && (
+                <span
+                  data-testid="chat-channel-unread-badge"
+                  className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-500 px-1 text-[10px] font-bold text-white"
+                >
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
               {c.is_readonly && <Lock className="h-3.5 w-3.5 text-amber-400" />}
               {isActive && <Check className="h-4 w-4 text-indigo-400" />}
             </DropdownMenuItem>

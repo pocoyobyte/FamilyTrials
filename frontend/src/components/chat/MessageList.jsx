@@ -8,6 +8,7 @@ export default function MessageList({
   mentionLookup,
   scrollToId,
   onScrolledTo,
+  onReply,
 }) {
   const sentinel = useRef(null);
 
@@ -47,6 +48,7 @@ export default function MessageList({
           currentUserId={currentUserId}
           lookupUser={lookupUser}
           mentionLookup={mentionLookup}
+          onReply={onReply}
         />
       ))}
       <div ref={sentinel} data-testid="chat-message-list-end" />

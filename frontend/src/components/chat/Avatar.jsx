@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { avatarBgClass } from "@/lib/colors";
+import { assetUrl } from "@/lib/api";
 
 /**
  * Colored letter avatar with optional image (avatar_url) overlay.
@@ -33,7 +34,8 @@ export default function Avatar({
     xl: "h-20 w-20 text-2xl",
   };
   const dotSize = size === "xl" || size === "lg" ? "h-3.5 w-3.5" : "h-3 w-3";
-  const showImage = url && !broken;
+  const resolvedUrl = assetUrl(url);
+  const showImage = resolvedUrl && !broken;
 
   return (
     <div className={`relative inline-flex shrink-0 ${className}`}>
@@ -44,7 +46,7 @@ export default function Avatar({
       >
         {showImage ? (
           <img
-            src={url}
+            src={resolvedUrl}
             alt=""
             onError={() => setBroken(true)}
             referrerPolicy="no-referrer"
