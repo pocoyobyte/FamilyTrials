@@ -256,7 +256,7 @@ export default function InputBar({
       {emojiOpen && (
         <div
           data-testid="chat-emoji-popover"
-          className="absolute bottom-full right-0 z-30 mb-2 grid w-[240px] grid-cols-6 gap-1 rounded-lg border border-neutral-800 bg-neutral-900 p-2 shadow-xl"
+          className="absolute bottom-full right-0 z-30 mb-2 grid w-[240px] grid-cols-6 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-2 shadow-xl"
         >
           {EMOJIS.map((emoji) => (
             <button
@@ -264,7 +264,7 @@ export default function InputBar({
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertEmoji(emoji)}
-              className="cursor-pointer rounded-md p-2 text-lg leading-none transition-colors hover:bg-neutral-800"
+              className="cursor-pointer rounded-md p-2 text-lg leading-none transition-colors hover:bg-zinc-800"
             >
               {emoji}
             </button>
@@ -275,10 +275,10 @@ export default function InputBar({
       {replyTo && (
         <div
           data-testid="chat-input-replying-to"
-          className="mb-2 flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-950/80 px-3 py-2 text-xs text-neutral-400"
+          className="mb-2 flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-xs text-zinc-400"
         >
           <div className="min-w-0 flex-1">
-            <div className="font-medium text-neutral-200">
+            <div className="font-medium text-zinc-200">
               Replying to @{replyTo.username_snapshot}
             </div>
             <div className="truncate">
@@ -289,7 +289,7 @@ export default function InputBar({
             type="button"
             aria-label="cancel reply"
             onClick={onCancelReply}
-            className="cursor-pointer rounded-md p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+            className="cursor-pointer rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -299,7 +299,7 @@ export default function InputBar({
       {attachment && (
         <div
           data-testid="chat-input-attachment-preview"
-          className="mb-2 flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-950/80 p-2"
+          className="mb-2 flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2"
         >
           <img
             src={assetUrl(attachment.url)}
@@ -307,10 +307,10 @@ export default function InputBar({
             className="h-14 w-16 rounded-md object-cover"
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium text-neutral-200">
+            <div className="truncate text-sm font-medium text-zinc-200">
               {attachment.filename || "Image"}
             </div>
-            <div className="text-xs text-neutral-500">
+            <div className="text-xs text-zinc-500">
               {attachment.content_type === "image/gif" ? "GIF" : "Image"} attached
             </div>
           </div>
@@ -318,7 +318,7 @@ export default function InputBar({
             type="button"
             aria-label="remove attachment"
             onClick={() => setAttachment(null)}
-            className="cursor-pointer rounded-md p-1.5 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+            className="cursor-pointer rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -331,10 +331,10 @@ export default function InputBar({
           submit();
         }}
         data-testid="chat-input-form"
-        className={`flex items-center gap-2 rounded-lg border bg-neutral-950 px-3 py-2 shadow-[0_-12px_40px_rgba(0,0,0,0.18)] transition-colors ${
+        className={`flex items-center gap-2 rounded-lg border bg-zinc-950 px-3 py-2 shadow-[0_-12px_40px_rgba(0,0,0,0.18)] transition-colors ${
           impersonating
             ? "border-amber-500/40 ring-1 ring-amber-500/30"
-            : "border-neutral-800 focus-within:border-neutral-700"
+            : "border-zinc-800 focus-within:border-zinc-700"
         }`}
       >
         <input
@@ -360,7 +360,7 @@ export default function InputBar({
           aria-label="upload image or GIF"
           onClick={() => fileRef.current?.click()}
           disabled={disabled || uploading}
-          className="cursor-pointer shrink-0 rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:cursor-not-allowed disabled:opacity-50"
+          className="cursor-pointer shrink-0 rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
         </button>
@@ -391,14 +391,14 @@ export default function InputBar({
           }
           disabled={disabled}
           maxLength={2000}
-          className="flex-1 resize-none bg-transparent py-1 text-[15px] leading-[22px] text-neutral-100 placeholder:text-neutral-500 focus:outline-none disabled:cursor-not-allowed"
+          className="flex-1 resize-none bg-transparent py-1 text-[15px] leading-[22px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:cursor-not-allowed"
         />
         <button
           type="button"
           data-testid="chat-input-emoji-btn"
           aria-label="emoji"
           onClick={() => setEmojiOpen((v) => !v)}
-          className="cursor-pointer shrink-0 rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
+          className="cursor-pointer shrink-0 rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
         >
           <Smile className="h-5 w-5" />
         </button>
@@ -407,7 +407,7 @@ export default function InputBar({
           data-testid="chat-input-send-btn"
           aria-label="send"
           disabled={disabled || uploading || (!text.trim() && !attachment)}
-          className="cursor-pointer shrink-0 rounded-md bg-indigo-500 p-2 text-white transition-colors hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+          className="cursor-pointer shrink-0 rounded-md bg-emerald-500 p-2 text-white transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {attachment && !text.trim() ? <Image className="h-4 w-4" /> : <SendHorizontal className="h-4 w-4" />}
         </button>

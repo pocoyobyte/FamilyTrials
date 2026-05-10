@@ -51,9 +51,9 @@ export default function BatchActionBar({ selectedIds, onClear, onApplied, onRemo
   return (
     <div
       data-testid="admin-batch-bar"
-      className="sticky bottom-3 z-10 mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 backdrop-blur-md"
+      className="sticky bottom-3 z-10 mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 backdrop-blur-md"
     >
-      <span className="text-sm font-medium text-indigo-100">
+      <span className="text-sm font-medium text-emerald-100">
         {selectedIds.length} selected
       </span>
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -89,7 +89,7 @@ export default function BatchActionBar({ selectedIds, onClear, onApplied, onRemo
           data-testid="admin-batch-unmute"
           disabled={busy}
           onClick={() => apply({ is_muted: false }, "Unmuted")}
-          className="inline-flex items-center gap-1 rounded-md bg-neutral-800 px-2.5 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-700"
+          className="inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
         >
           Unmute
         </button>
@@ -102,7 +102,7 @@ export default function BatchActionBar({ selectedIds, onClear, onApplied, onRemo
             if (v) apply({ status: v }, `Status → ${v}`).then(() => setStatusValue(""));
           }}
           disabled={busy}
-          className="h-8 rounded-md border border-neutral-700 bg-neutral-900 px-2 text-xs text-neutral-200"
+          className="h-8 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs text-zinc-200"
         >
           <option value="">Set status…</option>
           {STATUS_OPTIONS.map((s) => (
@@ -136,7 +136,7 @@ export default function BatchActionBar({ selectedIds, onClear, onApplied, onRemo
             <button
               type="button"
               onClick={() => setConfirmRemove(false)}
-              className="rounded p-0.5 text-neutral-200 hover:bg-neutral-800"
+              className="rounded p-0.5 text-zinc-200 hover:bg-zinc-800"
             >
               <X className="h-3 w-3" />
             </button>
@@ -147,7 +147,7 @@ export default function BatchActionBar({ selectedIds, onClear, onApplied, onRemo
           data-testid="admin-batch-clear"
           onClick={onClear}
           disabled={busy}
-          className="ml-1 rounded-md p-1 text-neutral-300 hover:bg-neutral-800 hover:text-white"
+          className="ml-1 rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
           aria-label="clear selection"
         >
           <X className="h-4 w-4" />

@@ -40,17 +40,30 @@ class DiscordClientManager:
 
     # ---------------- lifecycle ----------------
     async def validate_token(self, token: str) -> dict:
-        """Static login probe (no gateway). Raises ValueError on failure."""
+        """Static login probe (no gateway). Raises ValueError on failure.
+
+        Both `probe.login` and `probe.close` are wrapped in `asyncio.wait_for`
+        because the underlying aiohttp call can occasionally stall on Discord's
+        edge / Cloudflare layer for tens of seconds — far longer than the
+        frontend's axios timeout. A bounded wait converts that into a clean
+        `ValueError("login timed out")` instead of a request that just hangs
+        indefinitely and ends up rendering as a generic "Something went wrong"
+        toast on the client."""
         probe = discord.Client(chunk_guilds_at_startup=False)
         try:
-            await probe.login(token)
+            try:
+                await asyncio.wait_for(probe.login(token), timeout=8.0)
+            except asyncio.TimeoutError as e:
+                raise ValueError("login timed out (>8s)") from e
         except discord.LoginFailure as e:
             raise ValueError(f"invalid token: {e}") from e
+        except ValueError:
+            raise
         except Exception as e:
             raise ValueError(f"login failed: {e}") from e
         finally:
             try:
-                await probe.close()
+                await asyncio.wait_for(probe.close(), timeout=3.0)
             except Exception:
                 pass
         user = probe.user
@@ -117,6 +130,32 @@ class DiscordClientManager:
                     await _pipeline.process_message_delete(deps.db, message)
                 except Exception:
                     logger.exception("on_message_delete error")
+
+            @client.event
+            async def on_presence_update(before, after):  # type: ignore
+                """Live presence updates for users we already mirror as ghosts.
+                Gated to known ghosts only — Discord may push presence for the
+                full guild member list and we don't want to spam Mongo or the
+                websocket fanout for users we don't track."""
+                # Cheap-out: only ghosts already in our DB qualify.
+                from . import pipeline as _pipeline
+                from .context import deps
+                try:
+                    discord_user_id = str(getattr(after, "id", "") or "")
+                    if not discord_user_id:
+                        return
+                    new_status = getattr(after, "status", None)
+                    new_status_str = str(new_status) if new_status is not None else None
+                    # Don't even hit Mongo if status didn't actually change.
+                    old_status = getattr(before, "status", None)
+                    old_status_str = str(old_status) if old_status is not None else None
+                    if old_status_str == new_status_str:
+                        return
+                    await _pipeline.update_ghost_presence(
+                        deps.db, discord_user_id, new_status_str,
+                    )
+                except Exception:
+                    logger.exception("on_presence_update error")
 
             logger.info(
                 "Discord event handlers registered: on_ready, on_message, on_message_edit, on_message_delete"

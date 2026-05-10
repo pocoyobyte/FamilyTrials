@@ -30,7 +30,7 @@ export default function MessageList({
     return (
       <div
         data-testid="chat-empty"
-        className="flex h-full items-center justify-center px-6 text-center text-sm text-neutral-500"
+        className="flex h-full items-center justify-center px-6 text-center text-sm text-zinc-500"
       >
         It's quiet in here. Be the first to say something.
       </div>

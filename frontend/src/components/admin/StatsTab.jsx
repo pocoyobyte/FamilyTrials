@@ -97,7 +97,7 @@ export default function StatsTab() {
 
   if (!snapshot) {
     return (
-      <div className="text-sm text-neutral-500">Loading…</div>
+      <div className="text-sm text-zinc-500">Loading…</div>
     );
   }
 
@@ -105,24 +105,24 @@ export default function StatsTab() {
     <div data-testid="stats-tab" className="mx-auto max-w-3xl space-y-6">
       <section
         data-testid="stats-preview"
-        className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5"
+        className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5"
       >
         <h2
-          className="text-base font-semibold text-neutral-100"
-          style={{ fontFamily: "'Manrope', sans-serif" }}
+          className="text-base font-semibold text-zinc-100"
+         
         >
           Live preview
         </h2>
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-zinc-500">
           What every connected user sees right now.
         </p>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-lg border border-neutral-800 bg-neutral-950/60 px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+          <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-4 py-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Online
             </div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-neutral-100">
+              <span className="text-2xl font-bold text-zinc-100">
                 Real: {snapshot.online_count_real}
               </span>
             </div>
@@ -135,11 +135,11 @@ export default function StatsTab() {
               )}
             </div>
           </div>
-          <div className="rounded-lg border border-neutral-800 bg-neutral-950/60 px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+          <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-4 py-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Total members
             </div>
-            <div className="mt-1 text-2xl font-bold text-neutral-100">
+            <div className="mt-1 text-2xl font-bold text-zinc-100">
               Real: {snapshot.total_members_count_real}
             </div>
             <div className="mt-1 text-sm text-amber-300" data-testid="stats-visible-total">
@@ -154,11 +154,11 @@ export default function StatsTab() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5">
-        <h3 className="text-sm font-semibold text-neutral-100">
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <h3 className="text-sm font-semibold text-zinc-100">
           Online count override
         </h3>
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-zinc-500">
           Leave blank to use the real number.
         </p>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -170,7 +170,7 @@ export default function StatsTab() {
             value={onlineInput}
             onChange={(e) => setOnlineInput(e.target.value)}
             placeholder="real"
-            className="w-full rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-indigo-500/60 focus:outline-none sm:w-40"
+            className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500/60 focus:outline-none sm:w-40"
           />
           <div className="flex gap-2">
             <button
@@ -178,7 +178,7 @@ export default function StatsTab() {
               data-testid="stats-online-save"
               onClick={saveOnline}
               disabled={saving}
-              className="cursor-pointer flex items-center gap-2 rounded-md bg-indigo-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-400 disabled:opacity-50"
+              className="cursor-pointer flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-400 disabled:opacity-50"
             >
               <Save className="h-4 w-4" /> Save
             </button>
@@ -187,7 +187,7 @@ export default function StatsTab() {
               data-testid="stats-online-reset"
               onClick={resetOnline}
               disabled={saving}
-              className="cursor-pointer flex items-center gap-2 rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+              className="cursor-pointer flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
             >
               <RotateCcw className="h-4 w-4" /> Reset
             </button>
@@ -195,11 +195,11 @@ export default function StatsTab() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5">
-        <h3 className="text-sm font-semibold text-neutral-100">
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <h3 className="text-sm font-semibold text-zinc-100">
           Total members count override
         </h3>
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-zinc-500">
           Leave blank to use the real number (real users + persistent ghosts).
         </p>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -211,7 +211,7 @@ export default function StatsTab() {
             value={totalInput}
             onChange={(e) => setTotalInput(e.target.value)}
             placeholder="real"
-            className="w-full rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-indigo-500/60 focus:outline-none sm:w-40"
+            className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500/60 focus:outline-none sm:w-40"
           />
           <div className="flex gap-2">
             <button
@@ -219,7 +219,7 @@ export default function StatsTab() {
               data-testid="stats-total-save"
               onClick={saveTotal}
               disabled={saving}
-              className="cursor-pointer flex items-center gap-2 rounded-md bg-indigo-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-400 disabled:opacity-50"
+              className="cursor-pointer flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-400 disabled:opacity-50"
             >
               <Save className="h-4 w-4" /> Save
             </button>
@@ -228,7 +228,7 @@ export default function StatsTab() {
               data-testid="stats-total-reset"
               onClick={resetTotal}
               disabled={saving}
-              className="cursor-pointer flex items-center gap-2 rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+              className="cursor-pointer flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
             >
               <RotateCcw className="h-4 w-4" /> Reset
             </button>

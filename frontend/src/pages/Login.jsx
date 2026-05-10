@@ -1,17 +1,14 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader2, MessageCircle } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 
-const AUTH_BG =
-  "https://static.prod-images.emergentagent.com/jobs/277f98f9-17d5-4474-9dc4-4273f9b0c0d5/images/7a5c9607f9d63a50bc5fe327903ba996bc08ea176fadaef856bbd9ec21fc6e3d.png";
-
 function loginErrorMessage(err) {
   if (!err?.response) {
-    return "Cannot reach the server. Make sure the backend is running on http://localhost:8000.";
+    return "Cannot reach the server. Make sure the backend is running.";
   }
   return err?.response?.data?.detail || "Login failed";
 }
@@ -41,54 +38,62 @@ export default function Login() {
   return (
     <div
       data-testid="login-page"
-      className="relative flex min-h-screen items-center justify-center overflow-hidden bg-neutral-950 px-5 py-8 text-neutral-50"
+      className="relative flex min-h-screen items-center justify-center overflow-hidden bg-base px-5 py-8 text-text-primary"
     >
-      <img
-        src={AUTH_BG}
-        alt=""
+      {/* Single ambient emerald glow centered behind the card. */}
+      <div
         aria-hidden="true"
-        className="absolute inset-0 h-full w-full object-cover opacity-30"
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[600px] w-[800px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-30 blur-[120px]"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(16,185,129,0.4) 0%, rgba(16,185,129,0) 70%)",
+        }}
       />
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_42%),linear-gradient(180deg,rgba(10,10,10,0.78),rgba(10,10,10,0.98))]" />
 
       <div className="relative z-10 w-full max-w-[420px]">
         <Link
           to="/"
           data-testid="login-back-link"
-          className="mb-5 inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-neutral-400 transition-colors hover:bg-white/5 hover:text-white"
+          className="mb-5 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] text-text-secondary transition-colors hover:bg-hover hover:text-text-primary"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
           Back
         </Link>
 
-        <div className="rounded-lg border border-white/10 bg-neutral-950/85 p-6 shadow-2xl backdrop-blur-xl sm:p-7">
-          <div className="mb-7 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5">
-              <MessageCircle className="h-5 w-5" />
+        <div className="rounded-2xl border border-white/[0.06] bg-elevated/80 p-8 shadow-card-glow backdrop-blur">
+          <div className="mb-6 flex items-center gap-2.5 text-[14px] font-semibold tracking-tight">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+              <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden>
+                <path
+                  d="M5 7l7 5-7 5M13 17h6"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </span>
-            <div>
-              <div className="text-sm font-semibold text-white">InviteChat</div>
-              <div className="text-xs text-neutral-500">Member access</div>
-            </div>
+            <span>InviteChat</span>
           </div>
 
-          <h1
-            className="text-3xl font-bold tracking-tight text-white"
-            style={{ fontFamily: "'Manrope', sans-serif" }}
-          >
-            Welcome back
+          <h1 className="text-[26px] font-semibold leading-tight tracking-tight text-text-primary">
+            Sign in
           </h1>
-          <p className="mt-2 text-sm leading-6 text-neutral-400">
-            Sign in with your invite-only account.
+          <p className="mt-1.5 text-[14px] text-text-secondary">
+            Welcome back. Use your invite-only account.
           </p>
 
           <form onSubmit={submit} className="mt-7 flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="username" className="text-xs uppercase tracking-[0.18em] text-neutral-500">
+            <div className="flex flex-col gap-1.5">
+              <Label
+                htmlFor="username"
+                className="text-[12px] text-text-secondary"
+              >
                 Username
               </Label>
               <Input
                 id="username"
+                name="username"
                 data-testid="login-username-input"
                 type="text"
                 autoComplete="username"
@@ -96,15 +101,19 @@ export default function Login() {
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={loading}
                 required
-                className="h-11 rounded-md border-neutral-800 bg-neutral-900 text-neutral-50 focus:border-neutral-600 focus-visible:ring-neutral-600"
+                className="h-10 rounded-lg border-white/[0.08] bg-sunken text-[14px] text-text-primary placeholder:text-text-muted focus-visible:border-emerald-500 focus-visible:ring-emerald-500/30"
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password" className="text-xs uppercase tracking-[0.18em] text-neutral-500">
+            <div className="flex flex-col gap-1.5">
+              <Label
+                htmlFor="password"
+                className="text-[12px] text-text-secondary"
+              >
                 Password
               </Label>
               <Input
                 id="password"
+                name="password"
                 data-testid="login-password-input"
                 type="password"
                 autoComplete="current-password"
@@ -112,14 +121,14 @@ export default function Login() {
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
                 required
-                className="h-11 rounded-md border-neutral-800 bg-neutral-900 text-neutral-50 focus:border-neutral-600 focus-visible:ring-neutral-600"
+                className="h-10 rounded-lg border-white/[0.08] bg-sunken text-[14px] text-text-primary placeholder:text-text-muted focus-visible:border-emerald-500 focus-visible:ring-emerald-500/30"
               />
             </div>
 
             {error && (
               <p
                 data-testid="login-error"
-                className="rounded-md border border-red-500/25 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+                className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-[13px] text-red-300"
               >
                 {error}
               </p>
@@ -129,18 +138,18 @@ export default function Login() {
               type="submit"
               data-testid="login-submit-btn"
               disabled={loading}
-              className="mt-1 h-11 w-full rounded-md bg-white text-sm font-semibold text-neutral-950 hover:bg-neutral-200 disabled:opacity-60"
+              className="mt-1 h-10 w-full rounded-lg bg-emerald-500 text-[14px] font-medium text-zinc-950 shadow-card-soft transition-colors hover:bg-emerald-400 disabled:opacity-60"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Sign in"}
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-neutral-500">
+          <p className="mt-6 text-center text-[13px] text-text-secondary">
             Need access?{" "}
             <Link
               to="/redeem"
               data-testid="login-redeem-link"
-              className="font-medium text-neutral-200 hover:text-white"
+              className="font-medium text-emerald-400 hover:text-emerald-300"
             >
               Redeem an invite
             </Link>

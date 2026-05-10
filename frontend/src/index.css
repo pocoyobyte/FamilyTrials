@@ -1,4 +1,28 @@
-@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap");
+/*
+ * Bug 18 pivot — modern-sleek dark aesthetic.
+ *
+ * References: Linear, Raycast, Vercel. Dark, clean, minimal, very deliberate
+ * use of color, generous whitespace, sans-serif everywhere, gentle shadows.
+ *
+ * Font strategy:
+ *   - Inter Variable everywhere — body, headings, UI chrome, buttons, labels.
+ *     Pairing two non-mono families produces an inconsistent feel.
+ *   - JetBrains Mono Variable retained ONLY on `<code>`, `<kbd>`, `<samp>`,
+ *     `<pre>` and explicit `font-mono` opt-ins (timestamps, IDs, code).
+ *
+ * Color strategy:
+ *   - Soft zinc base (#0b0b0f / #14141a / #1c1c24) — slightly warmer than
+ *     pure zinc; reads better against modern displays.
+ *   - Emerald primary used SPARINGLY (links, primary buttons, focus rings).
+ *   - Indigo secondary (#6366f1) for mention chips, tag pills, subtle
+ *     highlights — gives the UI variety without being loud.
+ *   - Borders use white-alpha (`rgba(255,255,255,0.06)`) instead of hard
+ *     zinc lines — modern glass feel.
+ *   - Always-on dark mode: `<html class="dark">` set in App.js once.
+ */
+
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
 
 @tailwind base;
 @tailwind components;
@@ -12,68 +36,113 @@ body,
 
 body {
     margin: 0;
-    background-color: #0a0a0a;
-    color: #fafafa;
+    background-color: #0b0b0f;
+    color: #f5f5f7;
     font-family:
-        "IBM Plex Sans",
+        "Inter Variable",
+        Inter,
         system-ui,
         -apple-system,
         BlinkMacSystemFont,
         "Segoe UI",
+        Helvetica,
+        Arial,
         sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-code {
-    font-family: source-code-pro, Menlo, Monaco, Consolas, "Courier New",
+code,
+kbd,
+samp,
+pre {
+    font-family:
+        "JetBrains Mono Variable",
+        "JetBrains Mono",
+        ui-monospace,
+        SFMono-Regular,
+        Menlo,
+        Monaco,
+        Consolas,
+        "Courier New",
         monospace;
 }
 
 /* Phase 4 — subtle bell pulse when a new mention arrives. Two scale/opacity
- * cycles, then settles. Kept under 1.2s and easing on transform/box-shadow
- * only so it doesn't fight Tailwind transition-colors elsewhere. */
+ * cycles, then settles. Indigo-tinted to align with the mention chip color. */
 @keyframes bellpulse {
     0% {
         transform: scale(1);
-        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.55);
     }
     40% {
         transform: scale(1.18);
-        box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
+        box-shadow: 0 0 0 8px rgba(99, 102, 241, 0);
     }
     100% {
         transform: scale(1);
-        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
     }
 }
 .animate-bell-pulse {
     animation: bellpulse 0.9s ease-out 2;
 }
 
-/* Always-on dark theme — InviteChat is dark-mode-only */
+/* Always-on dark theme. */
 @layer base {
     :root {
-        --background: 0 0% 4%;
-        --foreground: 0 0% 98%;
-        --card: 0 0% 4%;
-        --card-foreground: 0 0% 98%;
-        --popover: 0 0% 4%;
-        --popover-foreground: 0 0% 98%;
-        --primary: 234 89% 65%;
+        /* ---------- Semantic tokens (preferred for new code) ---------- */
+        --bg-base: #0b0b0f; /* softer than pure zinc-950 */
+        --bg-elevated: #14141a; /* cards, panels, sidebars */
+        --bg-hover: #1c1c24; /* row hover, button hover */
+        --bg-input: #0e0e13; /* near-black input fields */
+
+        --border-subtle: rgba(255, 255, 255, 0.06);
+        --border-default: rgba(255, 255, 255, 0.1);
+
+        --text-primary: #f5f5f7; /* warm off-white */
+        --text-secondary: #a1a1aa; /* zinc-400 — usernames, metadata */
+        --text-muted: #71717a; /* zinc-500 — timestamps, helper */
+
+        --accent: #10b981; /* emerald-500 — primary CTA, focus ring */
+        --accent-hover: #059669; /* emerald-600 */
+        --accent-soft: rgba(16, 185, 129, 0.12);
+
+        /* Secondary accent — indigo for mention chips / tag pills / subtle
+         * highlights. Keeps the palette interesting without being loud. */
+        --accent2: #818cf8; /* indigo-400 */
+        --accent2-soft: rgba(99, 102, 241, 0.16);
+
+        --danger: #ef4444;
+        --warning: #f59e0b;
+        --success: #10b981;
+
+        /* ---------- shadcn/radix tokens (retuned to the soft palette) ---------- */
+        --background: 240 10% 5%; /* matches --bg-base */
+        --foreground: 240 5% 96%;
+        --card: 240 10% 9%; /* matches --bg-elevated */
+        --card-foreground: 240 5% 96%;
+        --popover: 240 10% 9%;
+        --popover-foreground: 240 5% 96%;
+        --primary: 160 84% 39%; /* emerald-500 */
         --primary-foreground: 0 0% 100%;
-        --secondary: 0 0% 11%;
-        --secondary-foreground: 0 0% 98%;
-        --muted: 0 0% 11%;
-        --muted-foreground: 0 0% 63%;
-        --accent: 0 0% 14%;
-        --accent-foreground: 0 0% 98%;
+        --secondary: 240 6% 16%; /* near hover */
+        --secondary-foreground: 240 5% 96%;
+        --muted: 240 6% 16%;
+        --muted-foreground: 240 4% 63%;
+        --accent: 160 84% 39%;
+        --accent-foreground: 0 0% 100%;
         --destructive: 0 84% 60%;
         --destructive-foreground: 0 0% 98%;
-        --border: 0 0% 14%;
-        --input: 0 0% 14%;
-        --ring: 234 89% 65%;
-        --radius: 0.5rem;
+        --border: 240 5% 18%;
+        --input: 240 5% 14%;
+        --ring: 160 84% 39%;
+        --radius: 0.625rem; /* slightly larger default */
+    }
+
+    .dark {
+        color-scheme: dark;
     }
 }
 
@@ -83,9 +152,6 @@ code {
     }
     body {
         @apply bg-background text-foreground;
-        /* Default cursor everywhere is the arrow. We turn it into pointer/text
-         * only on truly interactive controls below. This kills the
-         * "text I-beam over the chat surface" anti-feature. */
         cursor: default;
     }
 
@@ -116,30 +182,48 @@ code {
     [contenteditable="true"] {
         cursor: text;
     }
+
+    /* Headings inherit the body sans-serif via the global default — no
+     * mono override here. The previous Milestone D rule that pushed
+     * JetBrains Mono onto every h1-h6 produced a hacker-terminal feel that
+     * the owner explicitly wants gone (Bug 18). */
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+        letter-spacing: -0.015em;
+        font-weight: 600; /* semibold, not bold */
+    }
 }
 
-/* Mention pulse animation — used when jumping to a notification */
+/* Mention pulse — indigo-tinted (secondary accent) to align with mention
+ * chip color. Keeps pings subtle and modern rather than punchy. */
 @keyframes mention-pulse {
     0% {
-        background-color: rgba(245, 158, 11, 0.35);
-        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.4);
+        background-color: rgba(99, 102, 241, 0.32);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.4);
     }
     60% {
-        background-color: rgba(245, 158, 11, 0.18);
-        box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
+        background-color: rgba(99, 102, 241, 0.16);
+        box-shadow: 0 0 0 8px rgba(99, 102, 241, 0);
     }
     100% {
-        background-color: rgba(245, 158, 11, 0);
-        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+        background-color: rgba(99, 102, 241, 0);
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
     }
 }
 .animate-mention-pulse {
     animation: mention-pulse 2s ease-out;
 }
 
-/* Sonner: keep the X close button visible at all times AND positioned on the
- * top-right edge of the toast card (default sonner behaviour is bottom-left,
- * hover-only). */
+/* Sonner: glassy modern toast — top-right close button, subtle backdrop
+ * blur, color-coded left bar instead of saturated full-color background. */
+[data-sonner-toaster] [data-sonner-toast] {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
 [data-sonner-toaster] [data-sonner-toast] [data-close-button] {
     opacity: 1 !important;
     transform: none !important;
@@ -150,7 +234,6 @@ code {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    /* override sonner's default left-side anchoring */
     left: auto !important;
     right: -8px !important;
     top: -8px !important;
@@ -160,7 +243,7 @@ code {
     height: 14px;
 }
 
-/* Slim scrollbars to fit the dark aesthetic */
+/* Slim modern scrollbars — emerald hover but nearly invisible at rest. */
 ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -169,16 +252,16 @@ code {
     background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.06);
     border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.16);
+    background-color: rgba(16, 185, 129, 0.4);
 }
 
-/* Selection */
+/* Selection — emerald accent. */
 ::selection {
-    background-color: rgba(99, 102, 241, 0.4);
+    background-color: rgba(16, 185, 129, 0.35);
     color: #fff;
 }
 

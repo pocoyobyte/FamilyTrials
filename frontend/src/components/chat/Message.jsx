@@ -69,12 +69,16 @@ export default function Message({
 
   const isDeleted = !!message.deleted;
 
+  // Modern-sleek density (Bug 18 pivot): 36px avatar + py-2 row, hover
+  // reveals a soft white-alpha tint instead of a hard zinc shift, and the
+  // self-mention accent uses the secondary indigo accent so it doesn't
+  // compete with emerald primary CTAs elsewhere in the chrome.
   const wrapperBase =
-    "group flex items-start gap-3 rounded-md px-4 py-2 transition-colors hover:bg-neutral-800/40 scroll-mt-16";
+    "group flex items-start gap-3 rounded-md px-4 py-2 leading-relaxed transition-colors hover:bg-white/[0.02] scroll-mt-16";
   const wrapperAccent = isDeleted
     ? "opacity-60"
     : mentionsMe
-      ? "border-l-2 border-amber-400 bg-amber-500/5 hover:bg-amber-500/10"
+      ? "border-l-2 border-accent2 bg-accent2-soft hover:bg-indigo-500/20"
       : "";
 
   // Reply-quote: prefer the live ghost label when the parent has a
@@ -100,7 +104,7 @@ export default function Message({
         <button
           type="button"
           data-testid="chat-message-avatar-btn"
-          className="cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-base"
         >
           <Avatar
             letter={avatarLetter}
@@ -121,7 +125,7 @@ export default function Message({
               el?.classList.add("animate-mention-pulse");
               window.setTimeout(() => el?.classList.remove("animate-mention-pulse"), 1600);
             }}
-            className="mb-1 flex max-w-full items-center gap-2 rounded-md border-l-2 border-neutral-700 bg-neutral-950/50 px-2 py-1 text-left text-xs text-neutral-500 transition-colors hover:border-indigo-400 hover:text-neutral-300"
+            className="mb-1 flex max-w-full items-center gap-2 rounded-md border-l-[3px] border-accent2/70 bg-white/[0.02] px-2 py-1 text-left text-xs text-text-muted transition-colors hover:border-accent2 hover:text-text-secondary"
           >
             {replyThumb && (
               <img
@@ -131,10 +135,10 @@ export default function Message({
                 onError={(e) => {
                   e.currentTarget.style.display = "none";
                 }}
-                className="h-6 w-6 shrink-0 rounded-sm border border-neutral-800 bg-neutral-900 object-cover"
+                className="h-6 w-6 shrink-0 rounded-sm border border-zinc-800 bg-zinc-900 object-cover"
               />
             )}
-            <span className="font-medium text-neutral-400">
+            <span className="font-medium text-zinc-400">
               @{replyAuthorLabel}
             </span>
             <span className="truncate">
@@ -147,15 +151,16 @@ export default function Message({
             <button
               type="button"
               data-testid="chat-message-username"
-              className="cursor-pointer text-base font-semibold text-neutral-50 hover:underline"
-              style={{ fontFamily: "'Manrope', sans-serif" }}
+              className="cursor-pointer text-[15px] font-semibold text-text-primary transition-colors hover:text-emerald-300 hover:underline"
             >
               {username}
             </button>
           </UserPopover>
-          <span className="text-xs text-neutral-500">{formatTime(message.created_at)}</span>
+          <span className="text-[12px] text-text-muted">
+            {formatTime(message.created_at)}
+          </span>
           {message.edited_at && !isDeleted && (
-            <span className="text-[10px] uppercase tracking-wide text-neutral-600">
+            <span className="text-[11px] text-text-muted/70">
               (edited)
             </span>
           )}
@@ -166,7 +171,7 @@ export default function Message({
                 data-testid="chat-message-reply-btn"
                 aria-label="reply"
                 onClick={() => onReply?.(message)}
-                className="cursor-pointer rounded p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+                className="cursor-pointer rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
               >
                 <Reply className="h-3.5 w-3.5" />
               </button>
@@ -183,7 +188,7 @@ export default function Message({
                     toast.error("Could not copy");
                   }
                 }}
-                className="cursor-pointer rounded p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+                className="cursor-pointer rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
@@ -193,7 +198,7 @@ export default function Message({
         {isDeleted ? (
           <div
             data-testid="chat-message-deleted"
-            className="mt-0.5 select-none text-sm italic text-neutral-500"
+            className="mt-0.5 select-none text-sm italic text-zinc-500"
           >
             [message deleted]
           </div>

@@ -15,18 +15,31 @@ import UserPopover from "@/components/chat/UserPopover";
  *  • `@@MENTION_<discord_user_id>@@` placeholder (Discord-mirror only).
  *    Resolved live via `mirrorLookup(discord_user_id)` so when the matching
  *    mirror_ghost is renamed, the pill re-labels on the next render without
- *    a refresh. Renders an indigo pill (distinguishable from native FT
- *    `@user` pills, which stay yellow/blue per their existing scheme).
+ *    a refresh.
  *  • `@username` matched against `mentionLookup` (FT-native mentions).
- *    Self → yellow pill; other → blue pill; unresolved → plain text.
- *  Discord placeholders are processed FIRST so they don't fall through to
- *  the plain-text `@username` regex (which would match `@MENTION_xxx`).
+ *  • Both kinds of mention render IDENTICALLY — emerald pill, mono font,
+ *    no source-distinguishing styling. The owner explicitly wants the
+ *    ghost illusion: a reader can't tell which messages came from Discord.
+ *  • Discord placeholders are still processed FIRST so they don't fall
+ *    through to the plain-text `@username` regex (which would match
+ *    `@MENTION_xxx`).
+ *  • The `data-testid="chat-mirror-mention-pill"` attribute is preserved
+ *    for the test suite, but no visual difference exists.
  */
 
 const MIRROR_PLACEHOLDER_RE = /@@MENTION_(\d+)@@/g;
 // Mirrors the canonical backend regex `MENTION_RE` in /app/backend/server.py
 const MENTION_RE = /@([A-Za-z0-9][A-Za-z0-9_.\-]{1,23})/g;
 const BOLD_OR_ITALIC = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+
+// Single source of truth for mention-pill styling. Used by both native
+// `@username` and Discord-mirror `@@MENTION_id@@` so they're indistinguishable.
+// Uses the secondary indigo accent so mentions read as a distinct pill but
+// don't compete visually with the emerald primary CTA / focus rings.
+const MENTION_PILL_CLS =
+  "cursor-pointer inline rounded-md px-1.5 py-px text-[14px] font-medium bg-accent2-soft text-indigo-300 transition-colors hover:bg-indigo-500/25 hover:text-indigo-200";
+const MENTION_PILL_UNRESOLVED_CLS =
+  "inline rounded-md px-1.5 py-px text-[14px] font-medium bg-white/[0.04] text-text-muted";
 
 function applyBoldItalic(text, keyBase) {
   const out = [];
@@ -41,7 +54,7 @@ function applyBoldItalic(text, keyBase) {
     const token = m[0];
     if (token.startsWith("**") && token.endsWith("**")) {
       out.push(
-        <strong key={`${keyBase}-b-${idx}`} className="font-semibold text-neutral-50">
+        <strong key={`${keyBase}-b-${idx}`} className="font-semibold text-zinc-50">
           {token.slice(2, -2)}
         </strong>,
       );
@@ -74,9 +87,6 @@ function renderNativeMentions(text, currentUserId, mentionLookup, keyBase) {
     const resolved = mentionLookup ? mentionLookup(username) : null;
     if (resolved) {
       const isMe = currentUserId && resolved.id === currentUserId;
-      const cls = isMe
-        ? "bg-yellow-500/15 text-yellow-300 hover:bg-yellow-500/25"
-        : "bg-blue-500/15 text-blue-300 hover:bg-blue-500/25";
       nodes.push(
         <UserPopover key={`${keyBase}-m-${mIdx}`} user={resolved}>
           <button
@@ -84,7 +94,7 @@ function renderNativeMentions(text, currentUserId, mentionLookup, keyBase) {
             data-testid="chat-mention-pill"
             data-mention-username={resolved.username}
             data-mention-self={isMe ? "true" : "false"}
-            className={`cursor-pointer inline rounded px-1 font-medium transition-colors ${cls}`}
+            className={MENTION_PILL_CLS}
           >
             @{resolved.username}
           </button>
@@ -104,8 +114,10 @@ function renderNativeMentions(text, currentUserId, mentionLookup, keyBase) {
 
 function renderSegment(text, currentUserId, mentionLookup, mirrorLookup, keyBase) {
   // Pass 1: split by @@MENTION_<id>@@ placeholders. Each placeholder match
-  // becomes an indigo pill resolved via the live mirror_ghosts cache. Each
-  // surrounding chunk is then handed to the FT-native mention renderer.
+  // becomes an emerald pill resolved via the live mirror_ghosts cache —
+  // visually IDENTICAL to a native FT @-mention pill so the ghost illusion
+  // holds. Each surrounding chunk is then handed to the FT-native mention
+  // renderer.
   if (!text.includes("@@MENTION_")) {
     return renderNativeMentions(text, currentUserId, mentionLookup, keyBase);
   }
@@ -129,12 +141,8 @@ function renderSegment(text, currentUserId, mentionLookup, mirrorLookup, keyBase
         key={`${keyBase}-mm-${i}`}
         data-testid="chat-mirror-mention-pill"
         data-mirror-discord-user-id={did}
-        title={ghost ? `@${ghost.username}` : "Discord user not yet resolved"}
-        className={`inline rounded px-1 font-medium transition-colors ${
-          ghost
-            ? "bg-indigo-500/15 text-indigo-300"
-            : "bg-neutral-700/40 text-neutral-300"
-        }`}
+        title={ghost ? `@${ghost.username}` : "user"}
+        className={ghost ? MENTION_PILL_CLS : MENTION_PILL_UNRESOLVED_CLS}
       >
         @{label}
       </span>,
@@ -164,7 +172,7 @@ export default function MessageBody({
   if (!text) return null;
   const lines = text.split(/\r?\n/);
   return (
-    <div data-testid="message-body" className="text-[15px] leading-relaxed text-neutral-200">
+    <div data-testid="message-body" className="text-[15px] leading-relaxed text-text-primary">
       {lines.map((line, i) => (
         <React.Fragment key={i}>
           {i > 0 && <br />}

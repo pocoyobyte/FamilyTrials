@@ -124,7 +124,7 @@ export default function MessageSearch({
           type="button"
           data-testid="chat-header-search-btn"
           aria-label="search messages"
-          className="cursor-pointer rounded-md p-2 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="cursor-pointer rounded-md p-2 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         >
           <Search className="h-5 w-5" />
         </button>
@@ -133,10 +133,10 @@ export default function MessageSearch({
         align="end"
         side="bottom"
         data-testid="chat-search-popover"
-        className="w-[420px] max-w-[92vw] border-neutral-800 bg-neutral-900 p-0 text-neutral-50"
+        className="w-[420px] max-w-[92vw] border-zinc-800 bg-zinc-900 p-0 text-zinc-50"
       >
-        <div className="flex items-center gap-2 border-b border-neutral-800 px-3 py-2.5">
-          <Search className="h-4 w-4 shrink-0 text-neutral-500" />
+        <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2.5">
+          <Search className="h-4 w-4 shrink-0 text-zinc-500" />
           <Input
             ref={inputRef}
             value={query}
@@ -147,14 +147,14 @@ export default function MessageSearch({
             }}
             placeholder={title}
             data-testid="chat-search-input"
-            className="h-9 border-neutral-800 bg-neutral-950 text-sm text-neutral-50 placeholder:text-neutral-500 focus-visible:ring-indigo-500"
+            className="h-9 border-zinc-800 bg-zinc-950 text-sm text-zinc-50 placeholder:text-zinc-500 focus-visible:ring-emerald-500"
           />
           {query && (
             <button
               type="button"
               aria-label="clear search"
               onClick={() => setQuery("")}
-              className="cursor-pointer rounded-md p-1.5 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+              className="cursor-pointer rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
             >
               <X className="h-4 w-4" />
             </button>
@@ -163,12 +163,12 @@ export default function MessageSearch({
 
         <div className="max-h-[420px] overflow-y-auto">
           {trimmed.length < 2 && (
-            <div className="px-4 py-8 text-center text-sm text-neutral-500">
+            <div className="px-4 py-8 text-center text-sm text-zinc-500">
               Type at least 2 characters.
             </div>
           )}
           {trimmed.length >= 2 && busy && (
-            <div className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-neutral-500">
+            <div className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-zinc-500">
               <Loader2 className="h-4 w-4 animate-spin" />
               Searching
             </div>
@@ -179,7 +179,7 @@ export default function MessageSearch({
             </div>
           )}
           {trimmed.length >= 2 && !busy && !error && results.length === 0 && (
-            <div className="px-4 py-8 text-center text-sm text-neutral-500">
+            <div className="px-4 py-8 text-center text-sm text-zinc-500">
               No messages found.
             </div>
           )}
@@ -192,22 +192,22 @@ export default function MessageSearch({
                 data-testid="chat-search-result"
                 data-message-id={message.id}
                 onClick={() => jumpTo(message)}
-                className="flex w-full cursor-pointer flex-col gap-1 border-b border-neutral-800/60 px-3 py-3 text-left transition-colors hover:bg-neutral-800/60"
+                className="flex w-full cursor-pointer flex-col gap-1 border-b border-zinc-800/60 px-3 py-3 text-left transition-colors hover:bg-zinc-800/60"
               >
                 <div className="flex min-w-0 items-center gap-2 text-xs">
-                  <span className="truncate font-semibold text-neutral-200">
+                  <span className="truncate font-semibold text-zinc-200">
                     {message.username_snapshot}
                   </span>
-                  <span className="text-neutral-600">/</span>
-                  <span className="inline-flex min-w-0 items-center text-indigo-300">
+                  <span className="text-zinc-600">/</span>
+                  <span className="inline-flex min-w-0 items-center text-emerald-300">
                     <Hash className="mr-0.5 h-3 w-3 shrink-0" />
                     <span className="truncate">{activeChannelName || "channel"}</span>
                   </span>
-                  <span className="ml-auto shrink-0 text-neutral-500">
+                  <span className="ml-auto shrink-0 text-zinc-500">
                     {formatTime(message.created_at)}
                   </span>
                 </div>
-                <div className="line-clamp-2 text-sm leading-5 text-neutral-300">
+                <div className="line-clamp-2 text-sm leading-5 text-zinc-300">
                   {highlightText(message.text, trimmed)}
                 </div>
               </button>

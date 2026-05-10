@@ -16,11 +16,11 @@ export default function MessageMedia({ attachment }) {
         href={src}
         target="_blank"
         rel="noreferrer"
-        className="mt-2 inline-flex max-w-full items-center gap-2 rounded-md border border-neutral-800 bg-neutral-900/70 px-3 py-2 text-sm text-neutral-300 hover:border-neutral-700 hover:text-neutral-100"
+        className="mt-2 inline-flex max-w-full items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-sm text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
       >
-        <ImageOff className="h-4 w-4 text-neutral-500" />
+        <ImageOff className="h-4 w-4 text-zinc-500" />
         <span className="truncate">{label}</span>
-        <ExternalLink className="h-3.5 w-3.5 text-neutral-500" />
+        <ExternalLink className="h-3.5 w-3.5 text-zinc-500" />
       </a>
     );
   }
@@ -31,7 +31,7 @@ export default function MessageMedia({ attachment }) {
       target="_blank"
       rel="noreferrer"
       data-testid="chat-message-media"
-      className="mt-2 block w-fit max-w-full overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 transition-colors hover:border-neutral-700"
+      className="mt-2 block w-fit max-w-full overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 transition-colors hover:border-zinc-700"
       aria-label={`open ${label}`}
     >
       <img

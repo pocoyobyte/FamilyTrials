@@ -27,9 +27,9 @@ export default function MentionAutocomplete({
     <div
       ref={ref}
       data-testid="chat-mention-popover"
-      className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-900 shadow-xl"
+      className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 shadow-xl"
     >
-      <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-neutral-500">
+      <div className="px-3 py-1.5 text-[11px] font-semibold text-text-muted">
         Mention a user
       </div>
       {users.map((u, i) => (
@@ -47,8 +47,8 @@ export default function MentionAutocomplete({
           onMouseEnter={() => onHover(i)}
           className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors ${
             i === highlightIndex
-              ? "bg-indigo-500/15 text-neutral-50"
-              : "text-neutral-200 hover:bg-neutral-800"
+              ? "bg-emerald-500/15 text-zinc-50"
+              : "text-zinc-200 hover:bg-zinc-800"
           }`}
         >
           <Avatar
@@ -59,10 +59,10 @@ export default function MentionAutocomplete({
           />
           <span className="truncate text-sm font-medium">{u.username}</span>
           {u.tag && (
-            <span className="ml-auto text-[11px] text-neutral-500">#{u.tag}</span>
+            <span className="ml-auto text-[11px] text-zinc-500">#{u.tag}</span>
           )}
           {u.role === "admin" && (
-            <span className="rounded bg-indigo-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-indigo-300">
+            <span className="rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-300">
               admin
             </span>
           )}

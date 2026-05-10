@@ -41,7 +41,7 @@ function StatusPill({ inv }) {
     );
   }
   return (
-    <span className="inline-flex items-center rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs text-indigo-300">
+    <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
       ready
     </span>
   );
@@ -104,15 +104,15 @@ export default function InvitesTab() {
 
   return (
     <div data-testid="admin-invites-tab" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900 p-3">
         <div>
           <div
-            className="text-sm font-semibold text-neutral-50"
-            style={{ fontFamily: "'Manrope', sans-serif" }}
+            className="text-sm font-semibold text-zinc-50"
+           
           >
             Invite codes
           </div>
-          <div className="text-xs text-neutral-500">
+          <div className="text-xs text-zinc-500">
             Each code is single-use. Share the link or the code itself.
           </div>
         </div>
@@ -121,7 +121,7 @@ export default function InvitesTab() {
           data-testid="admin-invites-generate-btn"
           onClick={generate}
           disabled={generating}
-          className="h-9 gap-1 bg-indigo-500 text-xs hover:bg-indigo-400"
+          className="h-9 gap-1 bg-emerald-500 text-xs hover:bg-emerald-400"
         >
           {generating ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -132,9 +132,9 @@ export default function InvitesTab() {
         </Button>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-900">
+      <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full min-w-[720px] text-sm">
-          <thead className="border-b border-neutral-800 text-xs uppercase tracking-wider text-neutral-500">
+          <thead className="border-b border-zinc-800 text-xs uppercase tracking-wider text-zinc-500">
             <tr>
               <th className="px-3 py-2.5 text-left">Code</th>
               <th className="px-3 py-2.5 text-left">Status</th>
@@ -146,14 +146,14 @@ export default function InvitesTab() {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={5} className="px-3 py-8 text-center text-neutral-500">
+                <td colSpan={5} className="px-3 py-8 text-center text-zinc-500">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                 </td>
               </tr>
             )}
             {!loading && invites.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-8 text-center text-neutral-500">
+                <td colSpan={5} className="px-3 py-8 text-center text-zinc-500">
                   No invites yet — click "Generate new".
                 </td>
               </tr>
@@ -166,18 +166,18 @@ export default function InvitesTab() {
                     key={inv.code}
                     data-testid="admin-invite-row"
                     data-invite-code={inv.code}
-                    className="border-t border-neutral-800 hover:bg-neutral-800/40"
+                    className="border-t border-zinc-800 hover:bg-zinc-800/40"
                   >
-                    <td className="px-3 py-2.5 font-mono text-sm tracking-widest text-neutral-50">
+                    <td className="px-3 py-2.5 font-mono text-sm tracking-widest text-zinc-50">
                       {inv.code}
                     </td>
                     <td className="px-3 py-2.5">
                       <StatusPill inv={inv} />
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-neutral-300">
+                    <td className="px-3 py-2.5 text-xs text-zinc-300">
                       {inv.created_by_username || "—"}
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-neutral-500">
+                    <td className="px-3 py-2.5 text-xs text-zinc-500">
                       {inv.created_at
                         ? new Date(inv.created_at).toLocaleDateString()
                         : "—"}
@@ -195,7 +195,7 @@ export default function InvitesTab() {
                               toast.error("Could not copy");
                             }
                           }}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-800 hover:text-white"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
                         >
                           <Copy className="h-3.5 w-3.5" />
                           Code
@@ -212,7 +212,7 @@ export default function InvitesTab() {
                                 toast.error("Could not copy");
                               }
                             }}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-indigo-300 hover:bg-indigo-500/10"
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-emerald-300 hover:bg-emerald-500/10"
                           >
                             <LinkIcon className="h-3.5 w-3.5" />
                             Link

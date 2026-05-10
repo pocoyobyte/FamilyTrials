@@ -102,18 +102,18 @@ export default function BulkCreate({ existingUsernames = [], onCreated, onCancel
   return (
     <div
       data-testid="admin-users-bulk-form"
-      className="mb-3 flex flex-col gap-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3"
+      className="mb-3 flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-900 p-3"
     >
       <div className="flex items-center justify-between">
-        <div className="text-xs text-neutral-400">
-          One user per line. Format: <span className="font-mono text-neutral-200">username,password,avatar_url,"bio"</span>
+        <div className="text-xs text-zinc-400">
+          One user per line. Format: <span className="font-mono text-zinc-200">username,password,avatar_url,"bio"</span>
         </div>
         <Button
           type="button"
           size="sm"
           variant="ghost"
           onClick={onCancel}
-          className="cursor-pointer h-7 text-xs text-neutral-400 hover:text-neutral-100"
+          className="cursor-pointer h-7 text-xs text-zinc-400 hover:text-zinc-100"
         >
           Cancel
         </Button>
@@ -123,13 +123,13 @@ export default function BulkCreate({ existingUsernames = [], onCreated, onCancel
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={6}
-        className="w-full rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-100 placeholder:text-neutral-500 focus:border-indigo-500 focus:outline-none"
+        className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
         placeholder="alice,alicepass&#10;bob,bobpass,https://example.com/bob.png,&quot;loves SQL&quot;"
       />
 
-      <div className="overflow-x-auto rounded-md border border-neutral-800">
+      <div className="overflow-x-auto rounded-md border border-zinc-800">
         <table className="w-full min-w-[640px] text-xs">
-          <thead className="border-b border-neutral-800 text-[10px] uppercase tracking-wider text-neutral-500">
+          <thead className="border-b border-zinc-800 text-[10px] uppercase tracking-wider text-zinc-500">
             <tr>
               <th className="px-2 py-1.5 text-left">#</th>
               <th className="px-2 py-1.5 text-left">Username</th>
@@ -148,25 +148,25 @@ export default function BulkCreate({ existingUsernames = [], onCreated, onCancel
                   key={i}
                   data-testid="admin-users-bulk-row"
                   data-row-status={ok ? "valid" : "invalid"}
-                  className="border-t border-neutral-800/60"
+                  className="border-t border-zinc-800/60"
                 >
-                  <td className="px-2 py-1 text-neutral-500">{i + 1}</td>
-                  <td className="px-2 py-1 text-neutral-100">{r.username || "—"}</td>
-                  <td className="px-2 py-1 font-mono text-neutral-500">
+                  <td className="px-2 py-1 text-zinc-500">{i + 1}</td>
+                  <td className="px-2 py-1 text-zinc-100">{r.username || "—"}</td>
+                  <td className="px-2 py-1 font-mono text-zinc-500">
                     {r.password ? "•".repeat(Math.min(r.password.length, 8)) : "—"}
                   </td>
                   <td className="px-2 py-1">
                     {r.avatar_url ? (
-                      <span className="block max-w-[200px] truncate text-indigo-300">{r.avatar_url}</span>
+                      <span className="block max-w-[200px] truncate text-emerald-300">{r.avatar_url}</span>
                     ) : (
-                      <span className="text-neutral-600">—</span>
+                      <span className="text-zinc-600">—</span>
                     )}
                   </td>
                   <td className="px-2 py-1">
                     {r.bio ? (
-                      <span className="block max-w-[140px] truncate text-neutral-300">{r.bio}</span>
+                      <span className="block max-w-[140px] truncate text-zinc-300">{r.bio}</span>
                     ) : (
-                      <span className="text-neutral-600">—</span>
+                      <span className="text-zinc-600">—</span>
                     )}
                   </td>
                   <td className="px-2 py-1">
@@ -188,7 +188,7 @@ export default function BulkCreate({ existingUsernames = [], onCreated, onCancel
       </div>
 
       <div className="flex items-center justify-between">
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-zinc-500">
           {validRows.length} valid · {rows.filter((r) => r && r.issues.length).length} invalid
         </span>
         <Button
@@ -197,7 +197,7 @@ export default function BulkCreate({ existingUsernames = [], onCreated, onCancel
           data-testid="admin-users-bulk-submit"
           onClick={submit}
           disabled={busy || !validRows.length}
-          className="cursor-pointer h-9 bg-indigo-500 text-xs hover:bg-indigo-400 disabled:cursor-default"
+          className="cursor-pointer h-9 bg-emerald-500 text-xs hover:bg-emerald-400 disabled:cursor-default"
         >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : `Create ${validRows.length}`}
         </Button>

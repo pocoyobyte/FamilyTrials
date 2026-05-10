@@ -125,7 +125,7 @@ export default function IdentityPicker({
           className={`cursor-pointer flex h-[30px] shrink-0 items-center gap-1.5 rounded-md px-2.5 transition-colors ${
             impersonateAs
               ? "bg-amber-500/10 text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-500/15"
-              : "bg-neutral-800/50 text-neutral-300 opacity-90 hover:bg-neutral-800 hover:opacity-100"
+              : "bg-zinc-800/50 text-zinc-300 opacity-90 hover:bg-zinc-800 hover:opacity-100"
           }`}
         >
           <Avatar
@@ -141,7 +141,7 @@ export default function IdentityPicker({
             {display.username}
           </span>
           {display.tag && (
-            <span className="hidden text-[10px] font-normal leading-none text-neutral-500 sm:inline">
+            <span className="hidden text-[10px] font-normal leading-none text-zinc-500 sm:inline">
               #{display.tag}
             </span>
           )}
@@ -152,18 +152,18 @@ export default function IdentityPicker({
         side="top"
         align="start"
         data-testid="identity-picker-popover"
-        className="w-72 max-w-[calc(100vw-2rem)] border-neutral-800 bg-neutral-900 p-0 text-neutral-50"
+        className="w-72 max-w-[calc(100vw-2rem)] border-zinc-800 bg-zinc-900 p-0 text-zinc-50"
         onKeyDown={onKeyDown}
       >
-        <div className="flex items-center gap-2 border-b border-neutral-800 px-3 py-2">
-          <Search className="h-4 w-4 text-neutral-500" />
+        <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
+          <Search className="h-4 w-4 text-zinc-500" />
           <input
             ref={inputRef}
             data-testid="identity-picker-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search a user…"
-            className="flex-1 bg-transparent text-sm text-neutral-100 placeholder:text-neutral-500 focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
         <div ref={listRef} className="max-h-72 overflow-y-auto py-1">
@@ -175,20 +175,20 @@ export default function IdentityPicker({
             onClick={pickSelf}
             className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors ${
               highlight === 0
-                ? "bg-indigo-500/15 text-neutral-50"
-                : "text-neutral-200 hover:bg-neutral-800"
+                ? "bg-emerald-500/15 text-zinc-50"
+                : "text-zinc-200 hover:bg-zinc-800"
             }`}
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-800 text-neutral-300">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-800 text-zinc-300">
               <RotateCcw className="h-3.5 w-3.5" />
             </span>
             <span className="text-sm font-medium">Reset to me</span>
-            <span className="ml-auto truncate text-[11px] text-neutral-500">
+            <span className="ml-auto truncate text-[11px] text-zinc-500">
               @{selfUser.username}
             </span>
           </button>
           {sortedFiltered.length === 0 ? (
-            <div className="px-3 py-3 text-xs text-neutral-500">
+            <div className="px-3 py-3 text-xs text-zinc-500">
               No users match.
             </div>
           ) : (
@@ -203,8 +203,8 @@ export default function IdentityPicker({
                 onClick={() => pick(u)}
                 className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors ${
                   highlight === i + 1
-                    ? "bg-indigo-500/15 text-neutral-50"
-                    : "text-neutral-200 hover:bg-neutral-800"
+                    ? "bg-emerald-500/15 text-zinc-50"
+                    : "text-zinc-200 hover:bg-zinc-800"
                 }`}
               >
                 <Avatar
@@ -217,7 +217,7 @@ export default function IdentityPicker({
                   {u.username}
                 </span>
                 {u.tag && (
-                  <span className="text-[11px] text-neutral-500">#{u.tag}</span>
+                  <span className="text-[11px] text-zinc-500">#{u.tag}</span>
                 )}
                 <span className="ml-auto flex items-center gap-1">
                   {u.is_ghost && (
@@ -227,7 +227,7 @@ export default function IdentityPicker({
                     />
                   )}
                   {u.role === "admin" && (
-                    <span className="rounded bg-indigo-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-indigo-300">
+                    <span className="rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-300">
                       admin
                     </span>
                   )}

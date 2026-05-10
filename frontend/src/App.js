@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
@@ -21,8 +21,8 @@ function HomeGate() {
   const { isAuthenticated, loading } = useAuth();
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-400">
-        Loading…
+      <div className="flex h-screen items-center justify-center bg-base text-sm text-text-muted font-mono">
+        loading…
       </div>
     );
   }
@@ -31,6 +31,12 @@ function HomeGate() {
 }
 
 export default function App() {
+  // Always-on dark theme — mark <html> once so radix primitives that read
+  // `.dark` (sonner, dropdowns, popovers) inherit the same palette.
+  useEffect(() => {
+    document.documentElement.classList.add("dark");
+  }, []);
+
   return (
     <AuthProvider>
       <BrowserRouter>
@@ -64,9 +70,14 @@ export default function App() {
           closeButton
           toastOptions={{
             classNames: {
-              toast: "bg-neutral-900 text-neutral-50 border border-neutral-800",
+              toast:
+                "bg-elevated text-zinc-50 border border-subtle-border font-mono text-[13px]",
               closeButton:
-                "bg-neutral-800 text-neutral-300 hover:bg-neutral-700 hover:text-white border border-neutral-700",
+                "bg-zinc-800 text-zinc-300 hover:bg-zinc-700 hover:text-white border border-zinc-700",
+              success: "border-l-2 border-l-emerald-500",
+              error: "border-l-2 border-l-red-500",
+              warning: "border-l-2 border-l-amber-500",
+              info: "border-l-2 border-l-emerald-500",
             },
           }}
         />

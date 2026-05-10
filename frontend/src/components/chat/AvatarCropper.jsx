@@ -102,11 +102,11 @@ export default function AvatarCropper({ file, onCancel, onSave }) {
         if (e.target === e.currentTarget) onCancel?.();
       }}
     >
-      <div className="flex w-full max-w-sm flex-col rounded-2xl border border-neutral-800 bg-neutral-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-3">
+      <div className="flex w-full max-w-sm flex-col rounded-2xl border border-zinc-800 bg-zinc-900 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
           <h3
-            className="text-sm font-semibold text-neutral-50"
-            style={{ fontFamily: "'Manrope', sans-serif" }}
+            className="text-sm font-semibold text-zinc-50"
+           
           >
             Crop avatar
           </h3>
@@ -115,12 +115,12 @@ export default function AvatarCropper({ file, onCancel, onSave }) {
             data-testid="avatar-cropper-close"
             aria-label="close"
             onClick={onCancel}
-            className="cursor-pointer rounded-md p-1 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+            className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="relative h-72 w-full bg-neutral-950">
+        <div className="relative h-72 w-full bg-zinc-950">
           {src ? (
             <Cropper
               image={src}
@@ -134,14 +134,14 @@ export default function AvatarCropper({ file, onCancel, onSave }) {
               onCropComplete={onCropComplete}
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-neutral-500">
+            <div className="flex h-full items-center justify-center text-sm text-zinc-500">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               Reading file…
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3 border-t border-neutral-800 px-4 py-3">
-          <ZoomOut className="h-4 w-4 text-neutral-500" />
+        <div className="flex items-center gap-3 border-t border-zinc-800 px-4 py-3">
+          <ZoomOut className="h-4 w-4 text-zinc-500" />
           <Slider
             data-testid="avatar-cropper-zoom"
             value={[zoom]}
@@ -151,16 +151,16 @@ export default function AvatarCropper({ file, onCancel, onSave }) {
             onValueChange={(v) => setZoom(v[0])}
             className="flex-1"
           />
-          <ZoomIn className="h-4 w-4 text-neutral-500" />
+          <ZoomIn className="h-4 w-4 text-zinc-500" />
         </div>
-        <div className="flex items-center gap-2 border-t border-neutral-800 px-4 py-3">
+        <div className="flex items-center gap-2 border-t border-zinc-800 px-4 py-3">
           <Button
             type="button"
             variant="ghost"
             data-testid="avatar-cropper-cancel"
             onClick={onCancel}
             disabled={busy}
-            className="cursor-pointer flex-1 text-sm text-neutral-300 hover:text-neutral-50"
+            className="cursor-pointer flex-1 text-sm text-zinc-300 hover:text-zinc-50"
           >
             Cancel
           </Button>
@@ -169,7 +169,7 @@ export default function AvatarCropper({ file, onCancel, onSave }) {
             data-testid="avatar-cropper-save"
             onClick={save}
             disabled={busy || !src || !areaPx}
-            className="cursor-pointer flex-1 bg-indigo-500 text-sm hover:bg-indigo-400"
+            className="cursor-pointer flex-1 bg-emerald-500 text-sm hover:bg-emerald-400"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
           </Button>

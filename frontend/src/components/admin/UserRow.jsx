@@ -12,20 +12,20 @@ const STATUS_DOTS = {
   online: "bg-green-500",
   idle: "bg-amber-500",
   dnd: "bg-red-500",
-  invisible: "bg-neutral-500",
+  invisible: "bg-zinc-500",
 };
 
 function StatusBadge({ status, online }) {
   if (!online) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
-        <span className="h-2 w-2 rounded-full bg-neutral-700" />
+      <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
+        <span className="h-2 w-2 rounded-full bg-zinc-700" />
         offline
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-neutral-300">
+    <span className="inline-flex items-center gap-1.5 text-xs text-zinc-300">
       <span className={`h-2 w-2 rounded-full ${STATUS_DOTS[status] || "bg-green-500"}`} />
       {status}
     </span>
@@ -74,7 +74,7 @@ function InlineEditor({ user, onCancel, onSaved }) {
     <tr
       data-testid="admin-user-row-editor"
       data-user-id={user.id}
-      className="border-t border-neutral-800 bg-neutral-950"
+      className="border-t border-zinc-800 bg-zinc-950"
     >
       <td colSpan={6} className="px-3 py-3">
         <div className="grid gap-2 sm:grid-cols-[80px,1fr,1fr,1fr,1fr,auto,auto]">
@@ -83,14 +83,14 @@ function InlineEditor({ user, onCancel, onSaved }) {
             value={letter}
             onChange={(e) => setLetter(e.target.value.slice(0, 1).toUpperCase())}
             maxLength={1}
-            className="h-9 border-neutral-800 bg-neutral-900 text-center text-base font-bold text-neutral-50"
+            className="h-9 border-zinc-800 bg-zinc-900 text-center text-base font-bold text-zinc-50"
           />
           <Input
             data-testid="admin-user-edit-username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="username"
-            className="h-9 border-neutral-800 bg-neutral-900 text-sm text-neutral-50"
+            className="h-9 border-zinc-800 bg-zinc-900 text-sm text-zinc-50"
           />
           <Input
             data-testid="admin-user-edit-tag"
@@ -98,13 +98,13 @@ function InlineEditor({ user, onCancel, onSaved }) {
             onChange={(e) => setTag(e.target.value)}
             placeholder="tag"
             maxLength={8}
-            className="h-9 border-neutral-800 bg-neutral-900 text-sm text-neutral-50"
+            className="h-9 border-zinc-800 bg-zinc-900 text-sm text-zinc-50"
           />
           <select
             data-testid="admin-user-edit-status"
             value={statusVal}
             onChange={(e) => setStatusVal(e.target.value)}
-            className="h-9 rounded-md border border-neutral-800 bg-neutral-900 px-2 text-sm text-neutral-50"
+            className="h-9 rounded-md border border-zinc-800 bg-zinc-900 px-2 text-sm text-zinc-50"
           >
             <option value="online">online</option>
             <option value="idle">idle</option>
@@ -119,7 +119,7 @@ function InlineEditor({ user, onCancel, onSaved }) {
                 data-testid={`admin-user-edit-color-${p.name}`}
                 onClick={() => setColor(p.name)}
                 className={`h-6 w-6 rounded-full ${avatarBgClass(p.name)} ${
-                  color === p.name ? "ring-2 ring-white ring-offset-1 ring-offset-neutral-950" : ""
+                  color === p.name ? "ring-2 ring-white ring-offset-1 ring-offset-zinc-950" : ""
                 }`}
                 aria-label={p.name}
               />
@@ -139,7 +139,7 @@ function InlineEditor({ user, onCancel, onSaved }) {
             data-testid="admin-user-edit-save"
             onClick={submit}
             disabled={busy}
-            className="h-9 bg-indigo-500 text-xs hover:bg-indigo-400"
+            className="h-9 bg-emerald-500 text-xs hover:bg-emerald-400"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
           </Button>
@@ -148,7 +148,7 @@ function InlineEditor({ user, onCancel, onSaved }) {
             size="sm"
             variant="ghost"
             onClick={onCancel}
-            className="h-9 text-xs text-neutral-400 hover:text-neutral-100"
+            className="h-9 text-xs text-zinc-400 hover:text-zinc-100"
           >
             Cancel
           </Button>
@@ -209,7 +209,7 @@ export default function UserRow({ user, selected, onToggleSelect, onUpdated, onR
       data-testid="admin-user-row"
       data-user-id={user.id}
       data-username={user.username}
-      className="border-t border-neutral-800 hover:bg-neutral-800/40"
+      className="border-t border-zinc-800 hover:bg-zinc-800/40"
     >
       <td className="px-3 py-2.5">
         <input
@@ -217,7 +217,7 @@ export default function UserRow({ user, selected, onToggleSelect, onUpdated, onR
           data-testid="admin-user-select"
           checked={selected}
           onChange={onToggleSelect}
-          className="h-4 w-4 cursor-pointer rounded border-neutral-700 bg-neutral-900 accent-indigo-500"
+          className="h-4 w-4 cursor-pointer rounded border-zinc-700 bg-zinc-900 accent-emerald-500"
         />
       </td>
       <td className="px-3 py-2.5">
@@ -229,8 +229,8 @@ export default function UserRow({ user, selected, onToggleSelect, onUpdated, onR
             online={user.online}
           />
           <div className="min-w-0">
-            <div className="truncate font-medium text-neutral-50">{user.username}</div>
-            <div className="text-xs text-neutral-500">#{user.tag}</div>
+            <div className="truncate font-medium text-zinc-50">{user.username}</div>
+            <div className="text-xs text-zinc-500">#{user.tag}</div>
           </div>
         </div>
       </td>
@@ -238,8 +238,8 @@ export default function UserRow({ user, selected, onToggleSelect, onUpdated, onR
         <span
           className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
             user.role === "admin"
-              ? "bg-indigo-500/15 text-indigo-300"
-              : "bg-neutral-800 text-neutral-400"
+              ? "bg-emerald-500/15 text-emerald-300"
+              : "bg-zinc-800 text-zinc-400"
           }`}
         >
           {user.role}
@@ -253,7 +253,7 @@ export default function UserRow({ user, selected, onToggleSelect, onUpdated, onR
           {user.is_banned && <FlagPill label="banned" color="bg-red-500/15 text-red-300" />}
           {user.is_muted && <FlagPill label="muted" color="bg-amber-500/15 text-amber-300" />}
           {!user.is_banned && !user.is_muted && (
-            <span className="text-xs text-neutral-600">—</span>
+            <span className="text-xs text-zinc-600">—</span>
           )}
         </div>
       </td>
@@ -304,7 +304,7 @@ export default function UserRow({ user, selected, onToggleSelect, onUpdated, onR
             variant="ghost"
             data-testid="admin-user-edit"
             onClick={() => setEditing(true)}
-            className="h-8 px-2 text-xs text-neutral-300 hover:bg-neutral-700/40"
+            className="h-8 px-2 text-xs text-zinc-300 hover:bg-zinc-700/40"
           >
             <Pencil className="h-3.5 w-3.5" />
             <span className="ml-1 hidden sm:inline">Edit</span>
@@ -337,7 +337,7 @@ export default function UserRow({ user, selected, onToggleSelect, onUpdated, onR
               <button
                 type="button"
                 onClick={() => setConfirmRemove(false)}
-                className="rounded p-1 text-neutral-300 hover:bg-neutral-800"
+                className="rounded p-1 text-zinc-300 hover:bg-zinc-800"
               >
                 <X className="h-3 w-3" />
               </button>

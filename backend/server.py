@@ -612,6 +612,96 @@ def public_ghost(g: dict) -> dict:
     }
 
 
+# Discord status → FT status bucket.
+_DISCORD_STATUS_MAP = {
+    "online": "online",
+    "idle": "idle",
+    "dnd": "dnd",
+    "do_not_disturb": "dnd",
+    "offline": "offline",
+    "invisible": "offline",
+    "streaming": "online",
+}
+
+
+def _discord_to_ft_status(s: Optional[str]) -> str:
+    if not s:
+        return "online"
+    return _DISCORD_STATUS_MAP.get(str(s).lower(), "online")
+
+
+def public_mirror_ghost(g: dict) -> dict:
+    """Public shape of a Discord-mirror ghost as a roster entry.
+
+    Same keys as `public_ghost` so the FT roster + user-popover render it
+    identically. id is prefixed `mirror:` to disambiguate from FT users.
+    """
+    label = (
+        g.get("nickname_override") or g.get("display_name") or g.get("username") or "user"
+    )
+    discord_user_id = g.get("discord_user_id") or ""
+    # Deterministic avatar color from discord_user_id so the same Discord
+    # user always gets the same FT-roster color.
+    color = avatar_color_for(discord_user_id or label)
+    letter = avatar_letter_for(label)
+    return {
+        "id": f"mirror:{g['id']}",
+        "username": label,
+        "tag": discord_user_id[-4:] if discord_user_id else "0000",
+        "role": "member",
+        "avatar_color": color,
+        "avatar_letter": letter,
+        "avatar_url": g.get("avatar_url"),
+        "bio": g.get("bio"),
+        "status": _discord_to_ft_status(g.get("last_status")),
+        "is_muted": False,
+        "is_ghost": True,
+        "is_mirror_ghost": True,
+        "discord_user_id": discord_user_id,
+        "ghost_visible_online": True,
+    }
+
+
+async def list_mirror_ghosts_public() -> list[dict]:
+    """Every Discord-mirror ghost, mapped into the FT roster shape so they
+    appear in the chat sidebar alongside FT users."""
+    cursor = db.mirror_ghosts.find({}, {"_id": 0}).sort("imported_at", 1)
+    rows = await cursor.to_list(2000)
+    return [public_mirror_ghost(g) for g in rows]
+
+
+async def _resolve_impersonate_target(imp_id: str) -> Optional[dict]:
+    """Resolve `impersonate_user_id` → a user-shaped dict suitable for
+    `_store_and_broadcast_message`. Recognises `mirror:<uuid>` prefix as a
+    reference to a Discord-mirror ghost in `db.mirror_ghosts`. The result
+    has the same field shape as a `db.users` doc (id / username /
+    avatar_* / role / is_ghost) so downstream code is unchanged."""
+    if imp_id.startswith("mirror:"):
+        ghost_uuid = imp_id[len("mirror:"):]
+        g = await db.mirror_ghosts.find_one({"id": ghost_uuid}, {"_id": 0})
+        if not g:
+            return None
+        label = (
+            g.get("nickname_override")
+            or g.get("display_name")
+            or g.get("username")
+            or "user"
+        )
+        discord_user_id = g.get("discord_user_id") or ""
+        return {
+            "id": f"mirror:{ghost_uuid}",
+            "username": label,
+            "tag": (discord_user_id[-4:] if discord_user_id else "0000"),
+            "role": "member",
+            "avatar_color": avatar_color_for(discord_user_id or label),
+            "avatar_letter": avatar_letter_for(label),
+            "avatar_url": g.get("avatar_url"),
+            "is_ghost": True,
+            "is_mirror_ghost": True,
+        }
+    return await db.users.find_one({"id": imp_id}, {"_id": 0})
+
+
 def _ephemeral_ghost(idx: int) -> dict:
     """Deterministic, non-persisted filler ghost. Same global seed for every
     client so everyone agrees on the visible roster. The id is a UUID-shaped
@@ -665,6 +755,10 @@ async def compute_presence_snapshot() -> dict:
     real_online = manager.online_users()
     visible_ghosts_raw = await list_visible_ghosts()
     visible_ghosts = [public_ghost(g) for g in visible_ghosts_raw]
+    # Discord-mirror ghosts: full mirror_ghosts table mapped into the
+    # roster-entry shape so they appear in the chat sidebar identically
+    # to native FT users + persistent ghosts.
+    mirror_ghosts = await list_mirror_ghosts_public()
 
     real_users_total = await db.users.count_documents(
         {"is_ghost": {"$ne": True}, "is_banned": {"$ne": True}}
@@ -710,7 +804,7 @@ async def compute_presence_snapshot() -> dict:
             "status": u.get("status", "online"),
         })
     ghost_rows = [g for g in visible_ghosts if g["id"] not in real_ids]
-    online_full = real_rows + ghost_rows + fillers
+    online_full = real_rows + ghost_rows + mirror_ghosts + fillers
     if isinstance(online_count, int) and online_count >= 0 and len(online_full) > online_count:
         online_full = online_full[:online_count]
 
@@ -723,6 +817,7 @@ async def compute_presence_snapshot() -> dict:
         "online_count_override": online_override,
         "total_members_count_override": total_override,
         "visible_ghosts": visible_ghosts,
+        "mirror_ghosts": mirror_ghosts,
         "ephemeral_fillers": fillers,
         "online": online_full,
     }
@@ -739,6 +834,7 @@ _PUBLIC_ROSTER_KEYS = {
     "avatar_letter",
     "avatar_url",
     "status",
+    "bio",
 }
 
 
@@ -812,14 +908,34 @@ class ConnectionManager:
     def online_users(self) -> list[dict]:
         return list(self._users.values())
 
+    async def _safe_send(
+        self, ws: WebSocket, payload: dict, *, label: str = "broadcast",
+    ) -> bool:
+        """Per-socket send wrapped in a 2s timeout. A wedged TCP buffer or a
+        stale half-closed peer must not stall the asyncio loop or abort
+        sibling deliveries. Returns True on success, False on any failure
+        (timeout, disconnect, runtime error, reset). Caller is responsible
+        for evicting failed sockets from the pool."""
+        try:
+            await asyncio.wait_for(ws.send_json(payload), timeout=2.0)
+            return True
+        except (
+            asyncio.TimeoutError,
+            WebSocketDisconnect,
+            RuntimeError,
+            ConnectionResetError,
+        ) as e:
+            logger.info(
+                "%s: dropping stale socket reason=%s", label, type(e).__name__,
+            )
+            return False
+
     async def broadcast(self, payload: dict) -> None:
         dead: list[tuple[str, WebSocket]] = []
         # snapshot to avoid mutation during iteration
         for uid, sockets in list(self._sockets.items()):
             for ws in list(sockets):
-                try:
-                    await ws.send_json(payload)
-                except Exception:
+                if not await self._safe_send(ws, payload, label="broadcast"):
                     dead.append((uid, ws))
         for uid, ws in dead:
             await self.disconnect(ws, uid)
@@ -835,9 +951,7 @@ class ConnectionManager:
             user = self._users.get(uid) or {}
             payload = admin_payload if user.get("role") == "admin" else member_payload
             for ws in list(sockets):
-                try:
-                    await ws.send_json(payload)
-                except Exception:
+                if not await self._safe_send(ws, payload, label="broadcast_split"):
                     dead.append((uid, ws))
         for uid, ws in dead:
             await self.disconnect(ws, uid)
@@ -850,9 +964,7 @@ class ConnectionManager:
             if user.get("role") != "admin":
                 continue
             for ws in list(sockets):
-                try:
-                    await ws.send_json(payload)
-                except Exception:
+                if not await self._safe_send(ws, payload, label="broadcast_admin_only"):
                     dead.append((uid, ws))
         for uid, ws in dead:
             await self.disconnect(ws, uid)
@@ -872,11 +984,12 @@ class ConnectionManager:
         """Send a payload only to the specified user's sockets (any tabs)."""
         async with self._lock:
             sockets = list(self._sockets.get(user_id, set()))
+        dead: list[WebSocket] = []
         for ws in sockets:
-            try:
-                await ws.send_json(payload)
-            except Exception:
-                pass
+            if not await self._safe_send(ws, payload, label="send_to_user"):
+                dead.append(ws)
+        for ws in dead:
+            await self.disconnect(ws, user_id)
 
 
 manager = ConnectionManager()
@@ -1186,7 +1299,7 @@ async def post_message(
             raise HTTPException(
                 status_code=403, detail="Only admins can post as another user."
             )
-        target = await db.users.find_one({"id": impersonate_id}, {"_id": 0})
+        target = await _resolve_impersonate_target(impersonate_id)
         if not target:
             raise HTTPException(status_code=400, detail="Target user not found.")
         if target.get("is_banned"):
@@ -2221,18 +2334,40 @@ async def mark_all_notifs_read(current_user: dict = Depends(get_current_user)):
 
 
 async def _resolve_ws_user(websocket: WebSocket, token_q: Optional[str]) -> Optional[dict]:
+    # Diagnostic log at upgrade entry: surfaces SameSite / cross-origin /
+    # missing-cookie issues immediately. cookies key list (NEVER the
+    # value) + has-query-token + origin is enough to triage.
+    cookie_keys = list(websocket.cookies.keys())
+    origin = websocket.headers.get("origin")
+    logger.info(
+        "WS upgrade attempt: cookies=%s query_token=%s origin=%s",
+        cookie_keys, bool(token_q), origin,
+    )
     token = token_q
     if not token:
         # browsers send cookies on the WS upgrade for same-origin requests
         token = websocket.cookies.get(COOKIE_NAME)
     if not token:
+        logger.info(
+            "WS upgrade REJECTED: no token (cookie %r missing, query absent)",
+            COOKIE_NAME,
+        )
         return None
     user_id = decode_jwt(token)
     if not user_id:
+        logger.info("WS upgrade REJECTED: jwt decode failed")
         return None
     user = await db.users.find_one({"id": user_id}, {"_id": 0})
-    if not user or user.get("is_banned") or user.get("is_ghost"):
+    if not user:
+        logger.info("WS upgrade REJECTED: user not found id=%s", user_id)
         return None
+    if user.get("is_banned"):
+        logger.info("WS upgrade REJECTED: banned %s", user.get("username"))
+        return None
+    if user.get("is_ghost"):
+        logger.info("WS upgrade REJECTED: is_ghost %s", user.get("username"))
+        return None
+    logger.info("WS upgrade OK: user=%s id=%s", user.get("username"), user_id)
     return user
 
 
@@ -2309,7 +2444,7 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(
                             {"type": "error", "message": "Only admins can post as another user."}
                         )
                         continue
-                    target = await db.users.find_one({"id": imp_id}, {"_id": 0})
+                    target = await _resolve_impersonate_target(imp_id)
                     if not target:
                         await websocket.send_json(
                             {"type": "error", "message": "Target user not found."}
@@ -2382,9 +2517,10 @@ async def settings_patch(body: SettingsPatch, _: dict = Depends(require_admin)):
     ):
         update["online_count_override"] = None
     elif body.online_count_override is not None:
-        if body.online_count_override < 0 or body.online_count_override > 100000:
+        if body.online_count_override < 0 or body.online_count_override > 1_000_000_000:
             raise HTTPException(
-                status_code=400, detail="online_count_override out of range"
+                status_code=400,
+                detail="online_count_override out of range (must be 0–1,000,000,000)",
             )
         update["online_count_override"] = int(body.online_count_override)
     if body.clear_total or (
@@ -2393,9 +2529,10 @@ async def settings_patch(body: SettingsPatch, _: dict = Depends(require_admin)):
     ):
         update["total_members_count_override"] = None
     elif body.total_members_count_override is not None:
-        if body.total_members_count_override < 0 or body.total_members_count_override > 100000:
+        if body.total_members_count_override < 0 or body.total_members_count_override > 1_000_000_000:
             raise HTTPException(
-                status_code=400, detail="total_members_count_override out of range"
+                status_code=400,
+                detail="total_members_count_override out of range (must be 0–1,000,000,000)",
             )
         update["total_members_count_override"] = int(body.total_members_count_override)
     await get_settings()  # ensure singleton exists
@@ -2659,6 +2796,24 @@ async def admin_typeable(
         out.append(d)
         if len(out) >= limit:
             break
+    # Append Discord-mirror ghosts so admin can post as any of them via the
+    # IdentityPicker. Same id/username/avatar shape as real users; the
+    # `mirror:` prefix on `id` routes the impersonation through the mirror
+    # resolver server-side. Filter by `q` against label/username.
+    if len(out) < limit:
+        mg_cursor = db.mirror_ghosts.find({}, {"_id": 0}).sort("imported_at", 1)
+        async for g in mg_cursor:
+            label = (
+                g.get("nickname_override")
+                or g.get("display_name")
+                or g.get("username")
+                or "user"
+            )
+            if qn and not label.lower().startswith(qn) and not (g.get("username") or "").lower().startswith(qn):
+                continue
+            out.append(public_mirror_ghost(g))
+            if len(out) >= limit:
+                break
     return out
 
 

@@ -11,22 +11,22 @@ function Cell({ icon: Icon, label, value, sub, ok }) {
   return (
     <div
       data-testid={`mirror-health-cell-${label.toLowerCase().replace(/\s+/g, "-")}`}
-      className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-neutral-800 bg-neutral-900/60 px-3 py-2"
+      className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2"
     >
       <Icon
         className={`h-4 w-4 shrink-0 ${
-          ok === false ? "text-rose-400" : ok ? "text-emerald-400" : "text-neutral-400"
+          ok === false ? "text-rose-400" : ok ? "text-emerald-400" : "text-zinc-400"
         }`}
       />
       <div className="min-w-0">
-        <div className="truncate text-[11px] uppercase tracking-wide text-neutral-500">
+        <div className="truncate text-[11px] font-medium text-text-secondary">
           {label}
         </div>
-        <div className="truncate text-sm font-medium text-neutral-100">
+        <div className="truncate font-mono text-sm font-medium text-zinc-100">
           {value}
         </div>
         {sub ? (
-          <div className="truncate text-[11px] text-neutral-500">{sub}</div>
+          <div className="truncate font-mono text-[10px] text-text-muted">{sub}</div>
         ) : null}
       </div>
     </div>

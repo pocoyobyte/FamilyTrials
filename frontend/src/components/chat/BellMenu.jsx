@@ -79,7 +79,7 @@ export default function BellMenu({
           type="button"
           data-testid="chat-header-bell-btn"
           aria-label="notifications"
-          className={`relative cursor-pointer rounded-md p-2 text-neutral-400 transition-all hover:bg-neutral-800 hover:text-neutral-100 ${
+          className={`relative cursor-pointer rounded-md p-2 text-zinc-400 transition-all hover:bg-zinc-800 hover:text-zinc-100 ${
             pulse ? "animate-bell-pulse text-amber-300" : ""
           }`}
         >
@@ -87,7 +87,7 @@ export default function BellMenu({
           {unreadCount > 0 && (
             <span
               data-testid="chat-bell-badge"
-              className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-neutral-900"
+              className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-zinc-900"
             >
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
@@ -98,16 +98,16 @@ export default function BellMenu({
         align="end"
         side="bottom"
         data-testid="chat-bell-menu"
-        className="w-[360px] max-w-[90vw] border-neutral-800 bg-neutral-900 p-0 text-neutral-50"
+        className="w-[360px] max-w-[90vw] border-zinc-800 bg-zinc-900 p-0 text-zinc-50"
       >
-        <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2.5">
-          <div className="flex items-center gap-1 rounded-md border border-neutral-800 bg-neutral-950 p-0.5">
+        <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2.5">
+          <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
             <button
               type="button"
               data-testid="chat-bell-tab-unread"
               onClick={() => setTab("unread")}
               className={`cursor-pointer rounded-[4px] px-2.5 py-1 text-xs font-medium ${
-                tab === "unread" ? "bg-indigo-500 text-white" : "text-neutral-400 hover:text-neutral-200"
+                tab === "unread" ? "bg-emerald-500 text-white" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               Unread {unreadCount > 0 && <span className="ml-1 opacity-80">({unreadCount})</span>}
@@ -117,7 +117,7 @@ export default function BellMenu({
               data-testid="chat-bell-tab-all"
               onClick={() => setTab("all")}
               className={`cursor-pointer rounded-[4px] px-2.5 py-1 text-xs font-medium ${
-                tab === "all" ? "bg-indigo-500 text-white" : "text-neutral-400 hover:text-neutral-200"
+                tab === "all" ? "bg-emerald-500 text-white" : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               All
@@ -128,7 +128,7 @@ export default function BellMenu({
             data-testid="chat-bell-mark-all"
             onClick={markAllRead}
             disabled={busy || unreadCount === 0}
-            className="cursor-pointer text-xs text-indigo-300 hover:text-indigo-200 disabled:cursor-default disabled:text-neutral-600"
+            className="cursor-pointer text-xs text-emerald-300 hover:text-emerald-200 disabled:cursor-default disabled:text-zinc-600"
           >
             Mark all read
           </button>
@@ -136,7 +136,7 @@ export default function BellMenu({
 
         <div className="max-h-[400px] overflow-y-auto">
           {items.length === 0 && (
-            <div className="px-4 py-8 text-center text-sm text-neutral-500">
+            <div className="px-4 py-8 text-center text-sm text-zinc-500">
               {tab === "unread" ? "All caught up." : "Nothing here yet."}
             </div>
           )}
@@ -150,8 +150,8 @@ export default function BellMenu({
                 onJump?.(n);
                 setOpen(false);
               }}
-              className={`flex w-full cursor-pointer items-start gap-3 border-b border-neutral-800/60 px-3 py-3 text-left transition-colors hover:bg-neutral-800/60 ${
-                !n.read ? "bg-indigo-500/5" : ""
+              className={`flex w-full cursor-pointer items-start gap-3 border-b border-zinc-800/60 px-3 py-3 text-left transition-colors hover:bg-zinc-800/60 ${
+                !n.read ? "bg-emerald-500/5" : ""
               }`}
             >
               <Avatar
@@ -162,18 +162,18 @@ export default function BellMenu({
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-1.5 text-sm">
-                  <span className="font-semibold text-neutral-50">{n.from_username}</span>
-                  <span className="text-xs text-neutral-500">mentioned you in</span>
-                  <span className="inline-flex items-center text-xs font-medium text-indigo-300">
+                  <span className="font-semibold text-zinc-50">{n.from_username}</span>
+                  <span className="text-xs text-zinc-500">mentioned you in</span>
+                  <span className="inline-flex items-center text-xs font-medium text-emerald-300">
                     <Hash className="mr-0.5 h-3 w-3" />
                     {n.channel_name}
                   </span>
                 </div>
-                <div className="mt-0.5 line-clamp-2 text-sm text-neutral-300">{n.preview}</div>
-                <div className="mt-1 text-[11px] text-neutral-500">{relTime(n.created_at)}</div>
+                <div className="mt-0.5 line-clamp-2 text-sm text-zinc-300">{n.preview}</div>
+                <div className="mt-1 text-[11px] text-zinc-500">{relTime(n.created_at)}</div>
               </div>
-              {!n.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-indigo-400" />}
-              {n.read && <Check className="mt-1 h-3 w-3 shrink-0 text-neutral-600" />}
+              {!n.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
+              {n.read && <Check className="mt-1 h-3 w-3 shrink-0 text-zinc-600" />}
             </button>
           ))}
         </div>

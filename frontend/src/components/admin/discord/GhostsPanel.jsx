@@ -49,7 +49,7 @@ function GhostRow({ ghost, onPatch, onDelete }) {
   return (
     <tr
       data-testid={`mirror-ghost-row-${ghost.id}`}
-      className="border-b border-neutral-800 last:border-b-0"
+      className="border-b border-zinc-800 last:border-b-0"
     >
       <td className="py-2 pr-3">
         <div className="flex items-center gap-2">
@@ -57,21 +57,32 @@ function GhostRow({ ghost, onPatch, onDelete }) {
             <img
               src={ghost.avatar_url}
               alt=""
-              className="h-7 w-7 rounded-full bg-neutral-800 object-cover"
+              className="h-7 w-7 rounded-full bg-zinc-800 object-cover"
+              referrerPolicy="no-referrer"
               onError={(e) => {
-                e.currentTarget.style.visibility = "hidden";
+                // Discord CDN 415s on animated `.gif` avatars at certain
+                // sizes — swap to the static `.png` variant first; only
+                // hide if THAT also fails.
+                const cur = e.currentTarget;
+                if (cur.dataset.fallbackTried !== "1" &&
+                    /discordapp\.(net|com).*\.gif/.test(cur.src)) {
+                  cur.dataset.fallbackTried = "1";
+                  cur.src = cur.src.replace(/\.gif(\?|$)/, ".png$1");
+                  return;
+                }
+                cur.style.visibility = "hidden";
               }}
             />
           ) : (
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-neutral-800 text-xs text-neutral-300">
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-zinc-800 text-xs text-zinc-300">
               {(ghost.username || "?")[0]?.toUpperCase()}
             </span>
           )}
           <div className="min-w-0">
-            <div className="truncate text-sm text-neutral-100">
+            <div className="truncate text-sm text-zinc-100">
               {ghost.display_name || ghost.username}
             </div>
-            <div className="truncate text-xs text-neutral-500">
+            <div className="truncate text-xs text-zinc-500">
               @{ghost.username}
             </div>
           </div>
@@ -94,18 +105,18 @@ function GhostRow({ ghost, onPatch, onDelete }) {
           maxLength={32}
         />
       </td>
-      <td className="py-2 pr-3 text-xs text-neutral-500">
+      <td className="py-2 pr-3 text-xs text-zinc-500">
         {ghost.auto_created ? (
           <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase text-blue-300">
             auto
           </span>
         ) : (
-          <span className="rounded bg-neutral-700/40 px-1.5 py-0.5 text-[10px] font-medium uppercase text-neutral-300">
+          <span className="rounded bg-zinc-700/40 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-300">
             manual
           </span>
         )}
       </td>
-      <td className="py-2 pr-3 text-xs text-neutral-500">
+      <td className="py-2 pr-3 text-xs text-zinc-500">
         {ghost.source_guild_id || "—"}
       </td>
       <td className="py-2 pr-1 text-right">
@@ -114,7 +125,7 @@ function GhostRow({ ghost, onPatch, onDelete }) {
           size="icon"
           variant="ghost"
           onClick={() => onDelete(ghost.id, ghost.username)}
-          className="h-8 w-8 text-neutral-500 hover:bg-rose-950/50 hover:text-rose-300"
+          className="h-8 w-8 text-zinc-500 hover:bg-rose-950/50 hover:text-rose-300"
           aria-label="delete ghost"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -271,7 +282,7 @@ export default function GhostsPanel() {
     <div data-testid="mirror-ghosts-panel" className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
         <div className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
           <Input
             data-testid="mirror-ghosts-search"
             value={search}
@@ -281,7 +292,7 @@ export default function GhostsPanel() {
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-[11px] uppercase tracking-wide text-neutral-500">
+          <Label className="text-[11px] uppercase tracking-wide text-zinc-500">
             Source guild
           </Label>
           <Select value={guildFilter} onValueChange={setGuildFilter}>
@@ -322,7 +333,7 @@ export default function GhostsPanel() {
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1">
-                <Label className="text-xs uppercase tracking-wide text-neutral-500">
+                <Label className="text-xs uppercase tracking-wide text-zinc-500">
                   Discord guild
                 </Label>
                 <Select
@@ -342,7 +353,7 @@ export default function GhostsPanel() {
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label className="text-xs uppercase tracking-wide text-neutral-500">
+                <Label className="text-xs uppercase tracking-wide text-zinc-500">
                   Max members (blank = all)
                 </Label>
                 <Input
@@ -412,11 +423,11 @@ export default function GhostsPanel() {
         </Button>
       </div>
 
-      <div className="rounded-lg border border-neutral-800 bg-neutral-900/40">
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900/40">
         <div className="overflow-x-auto">
           <table className="w-full table-fixed text-left text-sm">
             <thead>
-              <tr className="border-b border-neutral-800 text-xs uppercase tracking-wide text-neutral-500">
+              <tr className="border-b border-zinc-800 text-xs uppercase tracking-wide text-zinc-500">
                 <th className="w-1/3 py-2 pr-3 pl-4 font-medium">Ghost</th>
                 <th className="w-1/4 py-2 pr-3 font-medium">Nickname override</th>
                 <th className="w-20 py-2 pr-3 font-medium">Type</th>
@@ -427,13 +438,13 @@ export default function GhostsPanel() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-xs text-neutral-500">
+                  <td colSpan={5} className="py-6 text-center text-xs text-zinc-500">
                     Loading…
                   </td>
                 </tr>
               ) : ghosts.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-xs text-neutral-500">
+                  <td colSpan={5} className="py-6 text-center text-xs text-zinc-500">
                     No ghosts. Import some, or wait for live messages to auto-create them.
                   </td>
                 </tr>

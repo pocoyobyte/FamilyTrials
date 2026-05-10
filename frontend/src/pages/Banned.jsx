@@ -5,18 +5,16 @@ import { api } from "@/lib/api";
 
 /**
  * Full-screen "you have been banned" page. No chat UI, no sidebar, no way
- * back into the app — only a logout button. Reachable by:
- *  - explicit `<Navigate to="/banned" />` from the auth/WS layer
- *  - the global axios interceptor when any API call returns 403 with
- *    `detail` containing "banned"
- *  - the WS `user_banned` event (handled in Chat.jsx)
+ * back into the app — only a logout button.
+ *
+ * Modern-sleek treatment (Bug 18 pivot): single rounded-2xl card on a soft
+ * dark base, red glow purposeful but restrained. Sentence-case copy.
  */
 export default function Banned() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
 
-  // Defensive: if the user is somehow still authenticated, kill the cookie
-  // by trying logout silently on mount. Intentional best-effort, not awaited.
+  // Defensive: kill any lingering session cookie on mount.
   useEffect(() => {
     api.post("/auth/logout").catch(() => {});
   }, []);
@@ -33,19 +31,26 @@ export default function Banned() {
   return (
     <div
       data-testid="banned-page"
-      className="flex min-h-screen items-center justify-center bg-neutral-950 px-4 text-neutral-100"
+      className="relative flex min-h-screen items-center justify-center overflow-hidden bg-base px-4 text-text-primary"
     >
-      <div className="w-full max-w-md rounded-2xl border border-red-500/30 bg-neutral-900 p-8 text-center shadow-2xl">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-500/15 text-red-400">
-          <Ban className="h-7 w-7" aria-hidden />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[500px] w-[700px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-25 blur-[120px]"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(239,68,68,0.4) 0%, rgba(239,68,68,0) 70%)",
+        }}
+      />
+
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-red-500/20 bg-elevated/80 p-8 text-center shadow-card-glow backdrop-blur">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-red-500/20 bg-red-500/10 text-red-400">
+          <Ban className="h-6 w-6" aria-hidden />
         </div>
-        <h1
-          className="mt-5 text-2xl font-bold text-neutral-50"
-          style={{ fontFamily: "'Manrope', sans-serif" }}
-        >
+
+        <h1 className="mt-5 text-[22px] font-semibold leading-tight text-text-primary">
           Your account has been banned.
         </h1>
-        <p className="mt-3 text-sm text-neutral-400">
+        <p className="mt-3 text-[14px] leading-relaxed text-text-secondary">
           You no longer have access to this server. If you think this is a
           mistake, contact the server administrator.
         </p>
@@ -54,7 +59,7 @@ export default function Banned() {
           data-testid="banned-logout-btn"
           onClick={onLogout}
           disabled={busy}
-          className="cursor-pointer mt-6 inline-flex items-center gap-2 rounded-md bg-red-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-60"
+          className="cursor-pointer mt-7 inline-flex items-center gap-2 rounded-lg bg-red-500 px-5 py-2.5 text-[14px] font-medium text-white transition-colors hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <LogOut className="h-4 w-4" aria-hidden />
           Log out

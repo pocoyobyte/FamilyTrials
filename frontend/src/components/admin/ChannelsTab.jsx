@@ -80,11 +80,11 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
     <tr
       data-testid="admin-channel-row"
       data-channel-name={channel.name}
-      className="border-t border-neutral-800 hover:bg-neutral-800/40"
+      className="border-t border-zinc-800 hover:bg-zinc-800/40"
     >
       <td className="px-3 py-2.5">
         <div className="flex items-center gap-2">
-          <Hash className="h-4 w-4 text-neutral-500" />
+          <Hash className="h-4 w-4 text-zinc-500" />
           {editing ? (
             <Input
               data-testid="admin-channel-edit-name"
@@ -92,16 +92,16 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
               onChange={(e) => setName(e.target.value)}
               maxLength={32}
               disabled={isMain}
-              className="h-8 w-48 border-neutral-800 bg-neutral-900 text-sm text-neutral-50"
+              className="h-8 w-48 border-zinc-800 bg-zinc-900 text-sm text-zinc-50"
             />
           ) : (
-            <span className="font-medium text-neutral-50">{channel.name}</span>
+            <span className="font-medium text-zinc-50">{channel.name}</span>
           )}
           {channel.is_readonly && !editing && (
             <Lock className="h-3.5 w-3.5 text-amber-400" />
           )}
           {isMain && (
-            <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
               default
             </span>
           )}
@@ -123,7 +123,7 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
             className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs ${
               channel.is_readonly
                 ? "bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-                : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
             }`}
           >
             {channel.is_readonly ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
@@ -131,7 +131,7 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
           </button>
         )}
       </td>
-      <td className="px-3 py-2.5 text-xs text-neutral-500">
+      <td className="px-3 py-2.5 text-xs text-zinc-500">
         {new Date(channel.created_at || Date.now()).toLocaleDateString()}
       </td>
       <td className="px-3 py-2.5 text-right">
@@ -143,7 +143,7 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
                 data-testid="admin-channel-save"
                 onClick={save}
                 disabled={busy || isMain}
-                className="h-8 bg-indigo-500 text-xs hover:bg-indigo-400"
+                className="h-8 bg-emerald-500 text-xs hover:bg-emerald-400"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
               </Button>
@@ -155,7 +155,7 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
                   setName(channel.name);
                   setReadonly(!!channel.is_readonly);
                 }}
-                className="h-8 text-xs text-neutral-400"
+                className="h-8 text-xs text-zinc-400"
               >
                 Cancel
               </Button>
@@ -168,7 +168,7 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
                 data-testid="admin-channel-edit"
                 onClick={() => setEditing(true)}
                 disabled={isMain}
-                className="h-8 px-2 text-xs text-neutral-300 hover:bg-neutral-700/40"
+                className="h-8 px-2 text-xs text-zinc-300 hover:bg-zinc-700/40"
                 title={isMain ? "Main cannot be renamed" : ""}
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -193,11 +193,11 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
                     data-testid="admin-channel-clear-confirm"
                     onClick={clear}
                     disabled={busy}
-                    className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-neutral-900 hover:bg-amber-400"
+                    className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-zinc-900 hover:bg-amber-400"
                   >
                     Yes
                   </button>
-                  <button onClick={() => setConfirmClear(false)} className="rounded p-1 text-neutral-300 hover:bg-neutral-800">
+                  <button onClick={() => setConfirmClear(false)} className="rounded p-1 text-zinc-300 hover:bg-zinc-800">
                     <X className="h-3 w-3" />
                   </button>
                 </span>
@@ -226,7 +226,7 @@ function ChannelRow({ channel, onUpdated, onRemoved }) {
                   >
                     Yes
                   </button>
-                  <button onClick={() => setConfirmDelete(false)} className="rounded p-1 text-neutral-300 hover:bg-neutral-800">
+                  <button onClick={() => setConfirmDelete(false)} className="rounded p-1 text-zinc-300 hover:bg-zinc-800">
                     <X className="h-3 w-3" />
                   </button>
                 </span>
@@ -269,7 +269,7 @@ function CreateChannelForm({ onCreated }) {
     <form
       onSubmit={submit}
       data-testid="admin-channel-create-form"
-      className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3"
+      className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900 p-3"
     >
       <Input
         data-testid="admin-channel-create-name"
@@ -279,9 +279,9 @@ function CreateChannelForm({ onCreated }) {
         required
         minLength={1}
         maxLength={32}
-        className="h-9 flex-1 min-w-[220px] border-neutral-800 bg-neutral-950 text-sm text-neutral-50"
+        className="h-9 flex-1 min-w-[220px] border-zinc-800 bg-zinc-950 text-sm text-zinc-50"
       />
-      <label className="flex items-center gap-2 rounded-md border border-neutral-800 bg-neutral-950 px-3 py-1.5 text-xs text-neutral-300">
+      <label className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300">
         <span>Read-only</span>
         <Switch
           data-testid="admin-channel-create-readonly"
@@ -294,7 +294,7 @@ function CreateChannelForm({ onCreated }) {
         size="sm"
         data-testid="admin-channel-create-submit"
         disabled={busy}
-        className="h-9 bg-indigo-500 text-xs hover:bg-indigo-400"
+        className="h-9 bg-emerald-500 text-xs hover:bg-emerald-400"
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Create channel"}
       </Button>
@@ -326,9 +326,9 @@ export default function ChannelsTab() {
     <div data-testid="admin-channels-tab" className="flex flex-col gap-3">
       <CreateChannelForm onCreated={(c) => setChannels((p) => [...p, c])} />
 
-      <div className="overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-900">
+      <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full min-w-[640px] text-sm">
-          <thead className="border-b border-neutral-800 text-xs uppercase tracking-wider text-neutral-500">
+          <thead className="border-b border-zinc-800 text-xs uppercase tracking-wider text-zinc-500">
             <tr>
               <th className="px-3 py-2.5 text-left">Channel</th>
               <th className="px-3 py-2.5 text-left">Access</th>
@@ -339,14 +339,14 @@ export default function ChannelsTab() {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={4} className="px-3 py-8 text-center text-neutral-500">
+                <td colSpan={4} className="px-3 py-8 text-center text-zinc-500">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                 </td>
               </tr>
             )}
             {!loading && channels.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-3 py-8 text-center text-neutral-500">
+                <td colSpan={4} className="px-3 py-8 text-center text-zinc-500">
                   No channels yet.
                 </td>
               </tr>

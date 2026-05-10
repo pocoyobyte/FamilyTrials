@@ -46,7 +46,7 @@ function CreateUserForm({ onCreated, onCancel }) {
     <form
       onSubmit={submit}
       data-testid="admin-users-create-form"
-      className="mb-3 grid gap-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3 sm:grid-cols-[1fr,1fr,140px,auto,auto]"
+      className="mb-3 grid gap-2 rounded-lg border border-zinc-800 bg-zinc-900 p-3 sm:grid-cols-[1fr,1fr,140px,auto,auto]"
     >
       <Input
         data-testid="admin-users-create-username"
@@ -56,7 +56,7 @@ function CreateUserForm({ onCreated, onCancel }) {
         required
         minLength={2}
         maxLength={24}
-        className="h-9 border-neutral-800 bg-neutral-950 text-sm text-neutral-50"
+        className="h-9 border-zinc-800 bg-zinc-950 text-sm text-zinc-50"
       />
       <Input
         data-testid="admin-users-create-password"
@@ -66,7 +66,7 @@ function CreateUserForm({ onCreated, onCancel }) {
         onChange={(e) => setPassword(e.target.value)}
         required
         minLength={6}
-        className="h-9 border-neutral-800 bg-neutral-950 text-sm text-neutral-50"
+        className="h-9 border-zinc-800 bg-zinc-950 text-sm text-zinc-50"
       />
       <Input
         data-testid="admin-users-create-tag"
@@ -74,14 +74,14 @@ function CreateUserForm({ onCreated, onCancel }) {
         value={tag}
         onChange={(e) => setTag(e.target.value)}
         maxLength={8}
-        className="h-9 border-neutral-800 bg-neutral-950 text-sm text-neutral-50"
+        className="h-9 border-zinc-800 bg-zinc-950 text-sm text-zinc-50"
       />
       <Button
         type="submit"
         size="sm"
         data-testid="admin-users-create-submit"
         disabled={busy}
-        className="h-9 bg-indigo-500 text-xs hover:bg-indigo-400"
+        className="h-9 bg-emerald-500 text-xs hover:bg-emerald-400"
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Create"}
       </Button>
@@ -90,7 +90,7 @@ function CreateUserForm({ onCreated, onCancel }) {
         size="sm"
         variant="ghost"
         onClick={onCancel}
-        className="h-9 text-xs text-neutral-400 hover:text-neutral-100"
+        className="h-9 text-xs text-zinc-400 hover:text-zinc-100"
       >
         Cancel
       </Button>
@@ -169,25 +169,25 @@ export default function UsersTab() {
     <div data-testid="admin-users-tab" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
           <Input
             data-testid="admin-users-search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search by username…"
-            className="h-9 border-neutral-800 bg-neutral-900 pl-9 text-sm text-neutral-50 placeholder:text-neutral-500"
+            className="h-9 border-zinc-800 bg-zinc-900 pl-9 text-sm text-zinc-50 placeholder:text-zinc-500"
           />
           {q && (
             <button
               type="button"
               onClick={() => setQ("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1 rounded-md border border-neutral-800 bg-neutral-900 p-0.5">
+        <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
           {FILTERS.map((f) => (
             <button
               key={f.id}
@@ -196,8 +196,8 @@ export default function UsersTab() {
               onClick={() => setFilter(f.id)}
               className={`rounded-[5px] px-3 py-1 text-xs font-medium transition-colors ${
                 filter === f.id
-                  ? "bg-indigo-500 text-white"
-                  : "text-neutral-400 hover:text-neutral-200"
+                  ? "bg-emerald-500 text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               {f.label}
@@ -211,7 +211,7 @@ export default function UsersTab() {
             setCreating((v) => !v);
             setBulkMode(false);
           }}
-          className="cursor-pointer h-9 gap-1 bg-indigo-500 text-xs hover:bg-indigo-400"
+          className="cursor-pointer h-9 gap-1 bg-emerald-500 text-xs hover:bg-emerald-400"
         >
           <Plus className="h-3.5 w-3.5" />
           Create User
@@ -224,7 +224,7 @@ export default function UsersTab() {
             setBulkMode((v) => !v);
             setCreating(false);
           }}
-          className="cursor-pointer h-9 gap-1 border-neutral-800 bg-neutral-900 text-xs text-neutral-200 hover:bg-neutral-800"
+          className="cursor-pointer h-9 gap-1 border-zinc-800 bg-zinc-900 text-xs text-zinc-200 hover:bg-zinc-800"
         >
           <UsersIcon className="h-3.5 w-3.5" />
           Bulk create
@@ -254,9 +254,9 @@ export default function UsersTab() {
         />
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-900">
+      <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full min-w-[760px] text-sm">
-          <thead className="border-b border-neutral-800 text-xs uppercase tracking-wider text-neutral-500">
+          <thead className="border-b border-zinc-800 text-xs uppercase tracking-wider text-zinc-500">
             <tr>
               <th className="w-10 px-3 py-2.5 text-left">
                 <input
@@ -264,7 +264,7 @@ export default function UsersTab() {
                   data-testid="admin-users-select-all"
                   checked={allSelected}
                   onChange={toggleSelectAll}
-                  className="h-4 w-4 cursor-pointer rounded border-neutral-700 bg-neutral-900 accent-indigo-500"
+                  className="h-4 w-4 cursor-pointer rounded border-zinc-700 bg-zinc-900 accent-emerald-500"
                 />
               </th>
               <th className="px-3 py-2.5 text-left">User</th>
@@ -277,14 +277,14 @@ export default function UsersTab() {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-neutral-500">
+                <td colSpan={6} className="px-3 py-8 text-center text-zinc-500">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                 </td>
               </tr>
             )}
             {!loading && users.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-neutral-500">
+                <td colSpan={6} className="px-3 py-8 text-center text-zinc-500">
                   No users match these filters.
                 </td>
               </tr>

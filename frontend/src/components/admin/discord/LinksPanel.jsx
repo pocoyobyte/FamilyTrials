@@ -251,7 +251,7 @@ export default function LinksPanel() {
   return (
     <div data-testid="mirror-links-panel" className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-neutral-200">
+        <h3 className="text-sm font-semibold text-zinc-200">
           Channel Links
         </h3>
         <div className="flex items-center gap-2">
@@ -292,7 +292,7 @@ export default function LinksPanel() {
               </DialogHeader>
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <Label className="text-xs uppercase tracking-wide text-neutral-500">
+                  <Label className="text-xs uppercase tracking-wide text-zinc-500">
                     Discord guild
                   </Label>
                   <Select
@@ -312,7 +312,7 @@ export default function LinksPanel() {
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs uppercase tracking-wide text-neutral-500">
+                  <Label className="text-xs uppercase tracking-wide text-zinc-500">
                     Discord channel
                   </Label>
                   <Select
@@ -335,7 +335,7 @@ export default function LinksPanel() {
                 <div className="space-y-1">
                   <Label
                     htmlFor="mirror-create-ft-name"
-                    className="text-xs uppercase tracking-wide text-neutral-500"
+                    className="text-xs uppercase tracking-wide text-zinc-500"
                   >
                     FT channel name
                   </Label>
@@ -379,9 +379,9 @@ export default function LinksPanel() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_2fr]">
         {/* LEFT: FT channel list */}
-        <div className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-900/40 p-3">
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
             <Input
               data-testid="mirror-links-search-input"
               value={search}
@@ -392,7 +392,7 @@ export default function LinksPanel() {
           </div>
           <div className="max-h-[460px] overflow-y-auto pr-1">
             {filteredFt.length === 0 ? (
-              <div className="py-6 text-center text-xs text-neutral-500">
+              <div className="py-6 text-center text-xs text-zinc-500">
                 No channels.
               </div>
             ) : (
@@ -408,11 +408,11 @@ export default function LinksPanel() {
                         onClick={() => setSelectedFtId(c.id)}
                         className={`flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors ${
                           active
-                            ? "border-indigo-500/50 bg-indigo-500/10 text-white"
-                            : "border-transparent text-neutral-300 hover:bg-neutral-800/60"
+                            ? "border-emerald-500/50 bg-emerald-500/10 text-white"
+                            : "border-transparent text-zinc-300 hover:bg-zinc-800/60"
                         }`}
                       >
-                        <Hash className="h-3.5 w-3.5 text-neutral-500" />
+                        <Hash className="h-3.5 w-3.5 text-zinc-500" />
                         <span className="truncate flex-1">{c.name}</span>
                         {linked && (
                           <span
@@ -432,30 +432,30 @@ export default function LinksPanel() {
         </div>
 
         {/* RIGHT: detail */}
-        <div className="rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4">
           {!selectedFt ? (
-            <div className="text-center text-sm text-neutral-500">
+            <div className="text-center text-sm text-zinc-500">
               Select an FT channel on the left.
             </div>
           ) : selectedLink ? (
             <div className="space-y-4">
               <div>
-                <div className="text-xs uppercase tracking-wide text-neutral-500">
+                <div className="text-xs uppercase tracking-wide text-zinc-500">
                   Linked
                 </div>
-                <div className="mt-1 text-base font-medium text-neutral-100">
-                  <Hash className="mr-1 inline h-4 w-4 text-neutral-500" />
+                <div className="mt-1 text-base font-medium text-zinc-100">
+                  <Hash className="mr-1 inline h-4 w-4 text-zinc-500" />
                   {selectedFt.name}{" "}
-                  <span className="text-neutral-500">↔</span>{" "}
+                  <span className="text-zinc-500">↔</span>{" "}
                   <span className="text-emerald-300">
                     #{selectedLink.discord_channel_name}
                   </span>{" "}
-                  <span className="text-xs text-neutral-500">
+                  <span className="text-xs text-zinc-500">
                     in {selectedLink.discord_guild_name}
                   </span>
                 </div>
                 {selectedLink.linked_at && (
-                  <div className="mt-1 text-xs text-neutral-500">
+                  <div className="mt-1 text-xs text-zinc-500">
                     since {new Date(selectedLink.linked_at).toLocaleString()}
                   </div>
                 )}
@@ -492,16 +492,16 @@ export default function LinksPanel() {
           ) : (
             <div className="space-y-3">
               <div>
-                <div className="text-xs uppercase tracking-wide text-neutral-500">
+                <div className="text-xs uppercase tracking-wide text-zinc-500">
                   Not linked
                 </div>
-                <div className="mt-1 text-base font-medium text-neutral-100">
-                  <Hash className="mr-1 inline h-4 w-4 text-neutral-500" />
+                <div className="mt-1 text-base font-medium text-zinc-100">
+                  <Hash className="mr-1 inline h-4 w-4 text-zinc-500" />
                   {selectedFt.name}
                 </div>
               </div>
               <div className="space-y-1">
-                <Label className="text-xs uppercase tracking-wide text-neutral-500">
+                <Label className="text-xs uppercase tracking-wide text-zinc-500">
                   Discord guild
                 </Label>
                 <Select
@@ -526,7 +526,7 @@ export default function LinksPanel() {
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label className="text-xs uppercase tracking-wide text-neutral-500">
+                <Label className="text-xs uppercase tracking-wide text-zinc-500">
                   Discord channel (text only)
                 </Label>
                 <Select

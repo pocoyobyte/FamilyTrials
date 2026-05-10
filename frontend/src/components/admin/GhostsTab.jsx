@@ -71,7 +71,7 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
       data-testid="ghost-row"
       data-ghost-id={ghost.id}
       data-username={ghost.username}
-      className="border-b border-neutral-800 last:border-b-0"
+      className="border-b border-zinc-800 last:border-b-0"
     >
       <td className="py-2 pl-3">
         <div className="flex flex-col items-start gap-1.5">
@@ -97,14 +97,14 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
             data-testid="ghost-row-username-input"
             value={draft.username}
             onChange={(e) => setDraft((d) => ({ ...d, username: e.target.value }))}
-            className="w-32 rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+            className="w-32 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
           />
         ) : (
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm text-neutral-100">
+            <span className="truncate text-sm text-zinc-100">
               {ghost.username}
             </span>
-            <span className="text-[10px] text-neutral-600">#{ghost.tag}</span>
+            <span className="text-[10px] text-zinc-600">#{ghost.tag}</span>
           </div>
         )}
       </td>
@@ -114,7 +114,7 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
             data-testid="ghost-row-status-select"
             value={draft.status}
             onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value }))}
-            className="rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+            className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
           >
             {STATUS_CHOICES.map((s) => (
               <option key={s} value={s}>
@@ -123,7 +123,7 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
             ))}
           </select>
         ) : (
-          <span className="text-xs uppercase tracking-wider text-neutral-400">
+          <span className="text-xs uppercase tracking-wider text-zinc-400">
             {ghost.status}
           </span>
         )}
@@ -137,7 +137,7 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
           className={`cursor-pointer flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
             ghost.ghost_visible_online
               ? "bg-green-500/15 text-green-300 hover:bg-green-500/25"
-              : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700"
+              : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700"
           }`}
         >
           {ghost.ghost_visible_online ? (
@@ -158,11 +158,11 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
             value={draft.bio || ""}
             onChange={(e) => setDraft((d) => ({ ...d, bio: e.target.value }))}
             placeholder="bio"
-            className="w-full max-w-[16rem] rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+            className="w-full max-w-[16rem] rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
           />
         ) : (
-          <span className="line-clamp-1 max-w-[16rem] text-xs text-neutral-500">
-            {ghost.bio || <span className="text-neutral-700">—</span>}
+          <span className="line-clamp-1 max-w-[16rem] text-xs text-zinc-500">
+            {ghost.bio || <span className="text-zinc-700">—</span>}
           </span>
         )}
       </td>
@@ -175,7 +175,7 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
                 data-testid="ghost-row-save"
                 onClick={save}
                 disabled={busy}
-                className="cursor-pointer rounded-md bg-indigo-500/20 p-1.5 text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50"
+                className="cursor-pointer rounded-md bg-emerald-500/20 p-1.5 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
               >
                 <Check className="h-3.5 w-3.5" />
               </button>
@@ -184,7 +184,7 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
                 data-testid="ghost-row-cancel"
                 onClick={cancel}
                 disabled={busy}
-                className="cursor-pointer rounded-md bg-neutral-800 p-1.5 text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+                className="cursor-pointer rounded-md bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700 disabled:opacity-50"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -195,7 +195,7 @@ function GhostRow({ ghost, onPatch, onDelete, onRefresh }) {
                 type="button"
                 data-testid="ghost-row-edit"
                 onClick={start}
-                className="cursor-pointer rounded-md bg-neutral-800 p-1.5 text-neutral-300 hover:bg-neutral-700"
+                className="cursor-pointer rounded-md bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
@@ -358,18 +358,18 @@ export default function GhostsTab() {
       <div className="flex items-center gap-3">
         <GhostIcon className="h-5 w-5 text-fuchsia-300" />
         <h2
-          className="text-lg font-bold text-neutral-100"
-          style={{ fontFamily: "'Manrope', sans-serif" }}
+          className="text-lg font-bold text-zinc-100"
+         
         >
           Ghosts
         </h2>
-        <span className="text-xs text-neutral-500" data-testid="ghosts-count">
+        <span className="text-xs text-zinc-500" data-testid="ghosts-count">
           {ghosts.length} total · {visibleN} visible
         </span>
       </div>
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5">
-        <h3 className="text-sm font-semibold text-neutral-100">Create a ghost</h3>
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <h3 className="text-sm font-semibold text-zinc-100">Create a ghost</h3>
         <form
           onSubmit={createOne}
           data-testid="ghost-create-form"
@@ -382,14 +382,14 @@ export default function GhostsTab() {
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="username"
-                className="w-full rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
               />
               <button
                 type="button"
                 data-testid="ghost-create-suggest"
                 aria-label="suggest username"
                 onClick={() => setNewName(suggestUsername())}
-                className="cursor-pointer rounded-md border border-neutral-800 bg-neutral-950 p-2 text-neutral-400 hover:text-neutral-200"
+                className="cursor-pointer rounded-md border border-zinc-800 bg-zinc-950 p-2 text-zinc-400 hover:text-zinc-200"
               >
                 <Dice5 className="h-4 w-4" />
               </button>
@@ -400,7 +400,7 @@ export default function GhostsTab() {
               data-testid="ghost-create-status"
               value={newStatus}
               onChange={(e) => setNewStatus(e.target.value)}
-              className="w-full rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
             >
               {STATUS_CHOICES.map((s) => (
                 <option key={s} value={s}>
@@ -415,16 +415,16 @@ export default function GhostsTab() {
               value={newBio}
               onChange={(e) => setNewBio(e.target.value)}
               placeholder="bio (optional)"
-              className="w-full rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
             />
           </div>
-          <label className="flex items-center gap-2 sm:col-span-2 text-xs text-neutral-300">
+          <label className="flex items-center gap-2 sm:col-span-2 text-xs text-zinc-300">
             <input
               type="checkbox"
               data-testid="ghost-create-visible"
               checked={newVisible}
               onChange={(e) => setNewVisible(e.target.checked)}
-              className="h-4 w-4 cursor-pointer rounded border-neutral-700 bg-neutral-950"
+              className="h-4 w-4 cursor-pointer rounded border-zinc-700 bg-zinc-950"
             />
             visible online
           </label>
@@ -433,7 +433,7 @@ export default function GhostsTab() {
               type="submit"
               data-testid="ghost-create-submit"
               disabled={creating}
-              className="cursor-pointer flex h-full w-full items-center justify-center gap-1 rounded-md bg-indigo-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-400 disabled:opacity-50"
+              className="cursor-pointer flex h-full w-full items-center justify-center gap-1 rounded-md bg-emerald-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-400 disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
               <span className="sm:hidden">Add</span>
@@ -442,14 +442,14 @@ export default function GhostsTab() {
         </form>
       </section>
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5">
-        <h3 className="text-sm font-semibold text-neutral-100">Bulk create</h3>
-        <p className="mt-1 text-xs text-neutral-500">
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <h3 className="text-sm font-semibold text-zinc-100">Bulk create</h3>
+        <p className="mt-1 text-xs text-zinc-500">
           Generate random ghosts or paste a list (max 200 per batch).
         </p>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="text-xs text-neutral-400">Random ghosts</label>
+            <label className="text-xs text-zinc-400">Random ghosts</label>
             <div className="mt-1 flex items-center gap-2">
               <input
                 data-testid="ghosts-bulk-count"
@@ -458,35 +458,35 @@ export default function GhostsTab() {
                 max="200"
                 value={bulkN}
                 onChange={(e) => setBulkN(e.target.value)}
-                className="w-24 rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+                className="w-24 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
               />
               <button
                 type="button"
                 data-testid="ghosts-bulk-random"
                 onClick={bulkRandom}
                 disabled={bulkBusy}
-                className="cursor-pointer rounded-md bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+                className="cursor-pointer rounded-md bg-emerald-500 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-50"
               >
                 Generate
               </button>
             </div>
           </div>
           <div>
-            <label className="text-xs text-neutral-400">From list (one per line)</label>
+            <label className="text-xs text-zinc-400">From list (one per line)</label>
             <textarea
               data-testid="ghosts-bulk-usernames"
               value={bulkUsernames}
               onChange={(e) => setBulkUsernames(e.target.value)}
               rows={3}
               placeholder="alex&#10;maya&#10;jake"
-              className="mt-1 w-full resize-y rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-xs text-neutral-100 focus:border-indigo-500/60 focus:outline-none"
+              className="mt-1 w-full resize-y rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
             />
             <button
               type="button"
               data-testid="ghosts-bulk-from-list"
               onClick={bulkFromList}
               disabled={bulkBusy}
-              className="mt-2 cursor-pointer rounded-md bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="mt-2 cursor-pointer rounded-md bg-emerald-500 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-50"
             >
               Create from list
             </button>
@@ -494,21 +494,21 @@ export default function GhostsTab() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-neutral-800 bg-neutral-900/60">
-        <div className="border-b border-neutral-800 px-5 py-3">
-          <h3 className="text-sm font-semibold text-neutral-100">All ghosts</h3>
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60">
+        <div className="border-b border-zinc-800 px-5 py-3">
+          <h3 className="text-sm font-semibold text-zinc-100">All ghosts</h3>
         </div>
         {loading ? (
-          <div className="px-5 py-8 text-sm text-neutral-500">Loading…</div>
+          <div className="px-5 py-8 text-sm text-zinc-500">Loading…</div>
         ) : ghosts.length === 0 ? (
-          <div className="px-5 py-8 text-sm text-neutral-500">
+          <div className="px-5 py-8 text-sm text-zinc-500">
             No ghosts yet. Use the form above to add one.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-left text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
-                <tr className="border-b border-neutral-800">
+              <thead className="text-left text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <tr className="border-b border-zinc-800">
                   <th className="py-2 pl-3"> </th>
                   <th className="py-2 px-2">Username</th>
                   <th className="py-2 px-2">Status</th>

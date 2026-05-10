@@ -256,7 +256,33 @@ def _ghost_summary_for_wire(g: dict) -> dict:
         "nickname_override": g.get("nickname_override"),
         "avatar_url": g.get("avatar_url"),
         "label": _ghost_label(g),
+        # M-D additions: surface bio + presence so the chat sidebar roster
+        # and user-popover can render directly off the ghost_upsert frame
+        # without needing a follow-up GET.
+        "bio": g.get("bio"),
+        "last_status": g.get("last_status"),
+        "source_guild_id": g.get("source_guild_id"),
     }
+
+
+async def update_ghost_presence(db, discord_user_id: str, new_status: Optional[str]) -> None:
+    """Update a mirror_ghost's `last_status` if (and only if) we already
+    track this ghost. Broadcasts ghost_upsert so the FT roster reflects the
+    presence change live. No-op for unknown discord_user_ids — Discord
+    pushes presence for every member of every guild we're in."""
+    if db is None:
+        return
+    res = await db.mirror_ghosts.update_one(
+        {"discord_user_id": discord_user_id},
+        {"$set": {"last_status": new_status}},
+    )
+    if res.matched_count == 0:
+        return
+    g = await db.mirror_ghosts.find_one(
+        {"discord_user_id": discord_user_id}, {"_id": 0},
+    )
+    if g:
+        await broadcast_ghost_upsert(g)
 
 
 async def hydrate_mention_ghosts(db, message_doc: dict) -> dict:

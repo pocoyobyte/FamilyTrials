@@ -112,7 +112,7 @@ export default function AdminAvatarUploader({
           onClick={() => fileRef.current?.click()}
           disabled={busy}
           title="Upload avatar"
-          className={`cursor-pointer flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 ${padding} text-neutral-200 transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50`}
+          className={`cursor-pointer flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 ${padding} text-zinc-200 transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50`}
         >
           {busy ? (
             <Loader2 className="h-3 w-3 animate-spin" />

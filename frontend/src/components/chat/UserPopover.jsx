@@ -22,7 +22,7 @@ export default function UserPopover({ user, children }) {
         align="start"
         data-testid="user-popover"
         data-username={user.username}
-        className="w-72 max-w-[calc(100vw-2rem)] border-neutral-800 bg-neutral-900 p-0 text-neutral-50"
+        className="w-72 max-w-[calc(100vw-2rem)] border-zinc-800 bg-zinc-900 p-0 text-zinc-50"
       >
         <div className="flex items-start gap-3 p-4">
           <Avatar
@@ -34,11 +34,11 @@ export default function UserPopover({ user, children }) {
           <div className="min-w-0 flex-1">
             <div
               className="break-words text-base font-semibold [overflow-wrap:anywhere]"
-              style={{ fontFamily: "'Manrope', sans-serif" }}
+             
             >
               {user.username}
               {user.tag && (
-                <span className="ml-1 text-xs font-normal text-neutral-500">#{user.tag}</span>
+                <span className="ml-1 text-xs font-normal text-zinc-500">#{user.tag}</span>
               )}
             </div>
             <div
@@ -48,7 +48,7 @@ export default function UserPopover({ user, children }) {
               {roleLine.text}
               {roleLine.muted && (
                 <>
-                  <span className="text-neutral-600"> · </span>
+                  <span className="text-zinc-600"> · </span>
                   <span className={roleLine.mutedClassName}>Muted</span>
                 </>
               )}
@@ -58,7 +58,7 @@ export default function UserPopover({ user, children }) {
         {user.bio && (
           <div
             data-testid="user-popover-bio"
-            className="max-h-32 max-w-full overflow-y-auto whitespace-pre-wrap break-words border-t border-neutral-800 px-4 py-3 text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere] [word-break:break-word]"
+            className="max-h-32 max-w-full overflow-y-auto whitespace-pre-wrap break-words border-t border-zinc-800 px-4 py-3 text-sm leading-relaxed text-zinc-300 [overflow-wrap:anywhere] [word-break:break-word]"
           >
             {user.bio}
           </div>

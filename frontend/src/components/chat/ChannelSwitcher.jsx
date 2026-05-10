@@ -66,15 +66,14 @@ export default function ChannelSwitcher({
         <button
           type="button"
           data-testid="chat-channel-switcher"
-          className="group flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-neutral-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="group flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         >
-          <Hash className="h-5 w-5 text-neutral-400" />
+          <Hash className="h-4 w-4 text-text-muted" />
           <span
             data-testid="chat-header-channel-name"
-            className="text-lg font-bold tracking-tight text-neutral-50"
-            style={{ fontFamily: "'Manrope', sans-serif" }}
+            className="text-[15px] font-semibold tracking-tight text-text-primary"
           >
-            {active?.name || "Main"}
+            {active?.name || "main"}
           </span>
           {active?.is_readonly && (
             <Lock
@@ -85,20 +84,20 @@ export default function ChannelSwitcher({
           {totalUnread > 0 && (
             <span
               data-testid="chat-channel-unread-total"
-              className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-500 px-1 text-[10px] font-bold text-white"
+              className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white"
             >
               {totalUnread > 99 ? "99+" : totalUnread}
             </span>
           )}
-          <ChevronDown className="ml-0.5 h-4 w-4 text-neutral-500 transition-transform group-data-[state=open]:rotate-180" />
+          <ChevronDown className="ml-0.5 h-4 w-4 text-zinc-500 transition-transform group-data-[state=open]:rotate-180" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         data-testid="chat-channel-switcher-menu"
-        className="w-72 border-neutral-800 bg-neutral-900 text-neutral-100"
+        className="w-72 border-zinc-800 bg-zinc-900 text-zinc-100"
       >
-        <DropdownMenuLabel className="text-xs uppercase tracking-[0.2em] text-neutral-500">
+        <DropdownMenuLabel className="text-[11px] text-text-muted">
           Channels
         </DropdownMenuLabel>
         {channels.map((c) => {
@@ -115,14 +114,14 @@ export default function ChannelSwitcher({
                 onSwitch?.(c.id);
                 setOpen(false);
               }}
-              className={`flex cursor-pointer items-center gap-2 px-2 py-2 focus:bg-neutral-800 focus:text-white ${
+              className={`flex cursor-pointer items-center gap-2 px-2 py-2 focus:bg-zinc-800 focus:text-white ${
                 isActive
-                  ? "bg-indigo-500/10 text-neutral-50"
-                  : "text-neutral-300"
+                  ? "bg-emerald-500/10 text-zinc-50"
+                  : "text-zinc-300"
               }`}
             >
               <Hash
-                className={`h-4 w-4 ${isActive ? "text-indigo-300" : "text-neutral-500"}`}
+                className={`h-4 w-4 ${isActive ? "text-emerald-300" : "text-zinc-500"}`}
               />
               <span
                 className={`flex-1 truncate text-sm ${isActive ? "font-semibold" : ""}`}
@@ -132,17 +131,17 @@ export default function ChannelSwitcher({
               {unread > 0 && !isActive && (
                 <span
                   data-testid="chat-channel-unread-badge"
-                  className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-500 px-1 text-[10px] font-bold text-white"
+                  className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white"
                 >
                   {unread > 99 ? "99+" : unread}
                 </span>
               )}
               {c.is_readonly && <Lock className="h-3.5 w-3.5 text-amber-400" />}
-              {isActive && <Check className="h-4 w-4 text-indigo-400" />}
+              {isActive && <Check className="h-4 w-4 text-emerald-400" />}
             </DropdownMenuItem>
           );
         })}
-        {isAdmin && <DropdownMenuSeparator className="bg-neutral-800" />}
+        {isAdmin && <DropdownMenuSeparator className="bg-zinc-800" />}
         {isAdmin && !creating && (
           <DropdownMenuItem
             data-testid="chat-channel-create-btn"
@@ -150,7 +149,7 @@ export default function ChannelSwitcher({
               e.preventDefault();
               setCreating(true);
             }}
-            className="flex cursor-pointer items-center gap-2 px-2 py-2 text-indigo-300 focus:bg-neutral-800 focus:text-indigo-200"
+            className="flex cursor-pointer items-center gap-2 px-2 py-2 text-emerald-300 focus:bg-zinc-800 focus:text-emerald-200"
           >
             <Plus className="h-4 w-4" />
             <span className="text-sm">Create channel</span>
@@ -168,9 +167,9 @@ export default function ChannelSwitcher({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="channel-name"
-              className="h-9 border-neutral-800 bg-neutral-950 text-sm text-neutral-50"
+              className="h-9 border-zinc-800 bg-zinc-950 text-sm text-zinc-50"
             />
-            <label className="flex items-center justify-between rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-300">
+            <label className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300">
               <span>Read-only</span>
               <Switch
                 data-testid="chat-channel-create-readonly"
@@ -184,7 +183,7 @@ export default function ChannelSwitcher({
                 size="sm"
                 data-testid="chat-channel-create-submit"
                 disabled={submitting}
-                className="h-8 flex-1 bg-indigo-500 text-xs hover:bg-indigo-400"
+                className="h-8 flex-1 bg-emerald-500 text-xs hover:bg-emerald-400"
               >
                 Create
               </Button>
@@ -193,7 +192,7 @@ export default function ChannelSwitcher({
                 size="sm"
                 variant="ghost"
                 onClick={() => setCreating(false)}
-                className="h-8 text-xs text-neutral-400 hover:text-neutral-100"
+                className="h-8 text-xs text-zinc-400 hover:text-zinc-100"
               >
                 Cancel
               </Button>

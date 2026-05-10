@@ -217,6 +217,39 @@ def build_router() -> APIRouter:
             logger.exception("patch_ghost: broadcast_ghost_upsert failed")
         return g
 
+    @router.post("/{ghost_id}/refresh-bio", response_model=GhostOut)
+    async def refresh_bio(ghost_id: str, _admin: dict = Depends(require_admin)):
+        """Re-fetch the Discord profile (bio + avatar + display_name) and
+        update the mirror ghost. Broadcasts ghost_upsert so any open chat
+        roster + popovers refresh live."""
+        if not deps.discord.is_connected():
+            raise HTTPException(status_code=503, detail="Discord client not connected")
+        client = deps.discord.get_client()
+        g = await deps.db.mirror_ghosts.find_one({"id": ghost_id}, {"_id": 0})
+        if not g:
+            raise HTTPException(404, "ghost not found")
+        try:
+            full = await client.fetch_user(int(g["discord_user_id"]))
+        except Exception as e:
+            raise HTTPException(502, f"discord error: {e}")
+        avatar = getattr(full, "display_avatar", None) or getattr(full, "avatar", None)
+        avatar_url = str(avatar.url) if avatar else g.get("avatar_url")
+        updates = {
+            "bio": getattr(full, "bio", None),
+            "avatar_url": avatar_url,
+            "display_name": getattr(full, "display_name", None) or getattr(full, "global_name", None),
+        }
+        await deps.db.mirror_ghosts.update_one(
+            {"id": ghost_id}, {"$set": updates},
+        )
+        g = await deps.db.mirror_ghosts.find_one({"id": ghost_id}, {"_id": 0})
+        try:
+            from . import pipeline as _pipeline
+            await _pipeline.broadcast_ghost_upsert(g)
+        except Exception:
+            logger.exception("refresh_bio: ghost_upsert broadcast failed")
+        return g
+
     @router.delete("/{ghost_id}", response_model=DeleteOut)
     async def delete_ghost(ghost_id: str, _admin: dict = Depends(require_admin)):
         res = await deps.db.mirror_ghosts.delete_one({"id": ghost_id})

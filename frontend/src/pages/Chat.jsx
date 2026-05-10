@@ -72,6 +72,16 @@ export default function Chat() {
 
   const wsRef = useRef(null);
   const reconnectTimerRef = useRef(null);
+  // Bug 11 (real fix) — visible WS state + reliable reconnect:
+  // - reconnectAttemptsRef drives the exponential backoff (capped at 16s)
+  // - wsExpectedCloseRef differentiates a clean unmount from an unexpected
+  //   close, so we don't reconnect after logout/navigation
+  // - wsLastCloseRef stores last close metadata for the status indicator's
+  //   tooltip
+  const reconnectAttemptsRef = useRef(0);
+  const wsExpectedCloseRef = useRef(false);
+  const wsLastCloseRef = useRef({ code: null, reason: null, at: null });
+  const [wsReconnecting, setWsReconnecting] = useState(false);
   const activeChannelIdRef = useRef(null);
   const scrollHostRef = useRef(null);
 
@@ -356,7 +366,12 @@ export default function Chat() {
     const ws = new WebSocket(url);
     wsRef.current = ws;
 
-    ws.onopen = () => setWsReady(true);
+    ws.onopen = () => {
+      setWsReady(true);
+      setWsReconnecting(false);
+      // Reset backoff on success — next disconnect starts at 500ms again.
+      reconnectAttemptsRef.current = 0;
+    };
 
     ws.onmessage = (evt) => {
       let data;
@@ -568,13 +583,32 @@ export default function Chat() {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       setWsReady(false);
+      wsLastCloseRef.current = {
+        code: ev?.code ?? null,
+        reason: ev?.reason || null,
+        at: Date.now(),
+      };
+      // Don't reconnect if the user just logged out and triggered a clean
+      // close from the unmount path. Treat any unexpected close as recoverable.
+      const wasClean = ev?.code === 1000 || ev?.code === 1001;
+      if (wasClean && wsExpectedCloseRef.current) return;
+      // Exponential backoff: 0.5s → 1s → 2s → 4s → 8s → 16s, then plateau.
+      const attempt = (reconnectAttemptsRef.current || 0) + 1;
+      reconnectAttemptsRef.current = attempt;
+      const delay = Math.min(500 * 2 ** (attempt - 1), 16000);
+      setWsReconnecting(true);
+      // eslint-disable-next-line no-console
+      console.info(
+        "[ws] close code=%s clean=%s — reconnecting in %dms (attempt %d)",
+        ev?.code, wasClean, delay, attempt,
+      );
       if (!reconnectTimerRef.current) {
         reconnectTimerRef.current = setTimeout(() => {
           reconnectTimerRef.current = null;
           connectWs();
-        }, 1500);
+        }, delay);
       }
     };
     ws.onerror = () => {
@@ -588,7 +622,27 @@ export default function Chat() {
 
   useEffect(() => {
     connectWs();
+    // Page-visibility driven recovery: if the tab was hidden long enough
+    // for the WS to drop in the background, force a reconnect attempt as
+    // soon as the tab is foregrounded again.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        // eslint-disable-next-line no-console
+        console.info("[ws] visibilitychange: forcing reconnect");
+        if (reconnectTimerRef.current) {
+          clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
+        connectWs();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      // Mark the next close as expected so the backoff handler skips it.
+      wsExpectedCloseRef.current = true;
       if (reconnectTimerRef.current) {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
@@ -894,8 +948,8 @@ export default function Chat() {
   return (
     <div
       data-testid="chat-page"
-      className="flex h-screen min-h-0 w-full overflow-hidden bg-neutral-900 text-neutral-50"
-      style={{ fontFamily: "'IBM Plex Sans', sans-serif" }}
+      className="flex h-screen min-h-0 w-full overflow-hidden bg-zinc-900 text-zinc-50"
+     
     >
       {/* Main column — proper flex chain with min-h-0 so the message scroll
           area takes only the remaining space, no overlap with header/input. */}
@@ -908,7 +962,7 @@ export default function Chat() {
               setPanel(null);
               setSidebarOpen(true);
             }}
-            className="cursor-pointer mr-1 rounded-md p-2 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100 md:hidden"
+            className="cursor-pointer mr-1 rounded-md p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden"
             aria-label="open sidebar"
           >
             <Menu className="h-5 w-5" />
@@ -952,14 +1006,32 @@ export default function Chat() {
           />
         </div>
 
-        {!wsReady && (
-          <div
-            data-testid="chat-ws-status"
-            className="mx-3 mb-1 shrink-0 rounded-md border border-amber-500/20 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-300 sm:mx-6"
-          >
-            reconnecting…
-          </div>
-        )}
+        {/* Compact WS connection-state dot. Always rendered (whether
+            wsReady or not) so admin can see the link state at a glance.
+            Tooltip surfaces last-disconnect reason for triage. */}
+        <div
+          data-testid="chat-ws-status"
+          data-state={wsReady ? "open" : wsReconnecting ? "reconnecting" : "closed"}
+          title={
+            wsReady
+              ? "Connected"
+              : `Reconnecting… (last close code: ${wsLastCloseRef.current.code ?? "?"})`
+          }
+          className="mx-3 mb-1 inline-flex shrink-0 items-center gap-2 self-start rounded-full border border-zinc-800 bg-zinc-900/60 px-2.5 py-1 text-[11px] text-zinc-400 sm:mx-6"
+        >
+          <span
+            className={
+              wsReady
+                ? "h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_4px_rgba(52,211,153,0.6)]"
+                : wsReconnecting
+                  ? "h-2 w-2 rounded-full bg-amber-400 animate-pulse"
+                  : "h-2 w-2 rounded-full bg-rose-500"
+            }
+          />
+          <span>
+            {wsReady ? "live" : wsReconnecting ? "reconnecting…" : "offline"}
+          </span>
+        </div>
 
         <div className="shrink-0">
           <InputBar
@@ -991,7 +1063,7 @@ export default function Chat() {
       {/* Desktop sidebar */}
       <aside
         data-testid="chat-sidebar-desktop"
-        className="hidden h-full w-[320px] shrink-0 border-l border-neutral-800 md:flex md:flex-col"
+        className="hidden h-full w-[320px] shrink-0 border-l border-zinc-800 md:flex md:flex-col"
       >
         {renderSidebarBody()}
       </aside>
@@ -1007,7 +1079,7 @@ export default function Chat() {
         <SheetContent
           side="right"
           data-testid="chat-sidebar-mobile"
-          className="w-[320px] max-w-[85vw] border-neutral-800 bg-neutral-950 p-0 text-neutral-50 md:hidden sm:max-w-[85vw]"
+          className="w-[320px] max-w-[85vw] border-zinc-800 bg-zinc-950 p-0 text-zinc-50 md:hidden sm:max-w-[85vw]"
         >
           <SheetTitle className="sr-only">Profile and online users</SheetTitle>
           <SheetDescription className="sr-only">

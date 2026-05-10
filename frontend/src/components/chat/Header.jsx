@@ -20,21 +20,19 @@ export default function Header({
   return (
     <div
       data-testid="chat-header"
-      className="flex h-14 items-center justify-between border-b border-neutral-800 bg-neutral-900 px-2 sm:px-4"
+      className="flex h-14 items-center justify-between border-b border-white/[0.06] bg-elevated/60 px-2 backdrop-blur sm:px-4"
     >
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         {/* Subtle brand label — kept narrow so the channel switcher remains
             the primary affordance. Hidden on extra-small viewports to keep
-            mobile composer real estate clean. Hard-coded for now;
-            configurable in a later phase. */}
+            mobile composer real estate clean. */}
         <span
           data-testid="chat-header-brand"
-          className="hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-neutral-500 sm:inline"
-          style={{ fontFamily: "'Manrope', sans-serif" }}
+          className="hidden text-[13px] font-semibold tracking-tight text-text-primary sm:inline"
         >
           InviteChat
         </span>
-        <span className="hidden text-neutral-700 sm:inline">·</span>
+        <span className="hidden text-text-muted sm:inline">/</span>
         <ChannelSwitcher
           channels={channels}
           activeId={activeChannelId}
